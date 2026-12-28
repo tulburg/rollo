@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "Dragging the window by its bar", "windows": ["main"], "remote": { "urls": ["http://127.0.0.1:4420"] }, "permissions": ["core:default", "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"] }

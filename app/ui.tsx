@@ -1,0 +1,41 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, X } from "lucide-react";
+
+export function Button({ kind = "plain", icon, children, busy, className = "", ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "plain" | "line" | "main"; icon?: ReactNode; busy?: boolean }) {
+  return <button type="button" className={`btn ${kind} ${children ? "" : "only"} ${className}`} aria-busy={busy || undefined} {...p} disabled={p.disabled || busy}>{icon}{children && <span>{children}</span>}</button>;
+}
+/** One tooltip for the whole app; any element with data-tip gets it. */
+export function Tips() {
+  const [tip, set] = useState<{ x: number; y: number; up: boolean; text: string; key?: string } | null>(null), timer = useRef<Timer>(undefined);
+  useEffect(() => {
+    const over = (e: Event) => { const el = (e.target as Element).closest?.<HTMLElement>("[data-tip]"); clearTimeout(timer.current); if (!el) return set(null); timer.current = setTimeout(() => { const r = el.getBoundingClientRect(), up = r.top > innerHeight * 0.6; set({ x: Math.min(innerWidth - 90, Math.max(90, r.left + r.width / 2)), y: up ? r.top - 6 : r.bottom + 6, up, text: el.dataset.tip!, key: el.dataset.key }); }, 420); }, off = () => { clearTimeout(timer.current); set(null); };
+    document.addEventListener("pointerover", over); document.addEventListener("pointerdown", off); document.addEventListener("keydown", off); return () => { document.removeEventListener("pointerover", over); document.removeEventListener("pointerdown", off); document.removeEventListener("keydown", off); };
+  }, []);
+  return tip && createPortal(<div className={`tip ${tip.up ? "up" : ""}`} style={{ left: tip.x, top: tip.y }}>{tip.text}{tip.key && <kbd>{tip.key}</kbd>}</div>, document.body);
+}
+export function Select<T extends string>({ value, options, onChange, label, id, render }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; id?: string; render?: (v: T, name: string) => ReactNode }) {
+  const [open, set] = useState(false), [on, setOn] = useState(0), ref = useRef<HTMLButtonElement>(null), [pos, setPos] = useState({ left: 0, top: 0, width: 0, up: false }), list = useId(), name = options.find((o) => o[0] === value)?.[1] ?? value;
+  useLayoutEffect(() => { if (!open) return; const r = ref.current!.getBoundingClientRect(), h = Math.min(320, options.length * 30 + 10), up = r.bottom + h > innerHeight - 8 && r.top > h; setPos({ left: Math.min(r.left, innerWidth - r.width - 8), top: up ? r.top - h - 4 : r.bottom + 4, width: Math.max(r.width, 120), up }); setOn(Math.max(0, options.findIndex((o) => o[0] === value))); }, [open]);
+  useEffect(() => { if (!open) return; const off = (e: Event) => { if (!(e.target as Element).closest?.(".menu") && !ref.current?.contains(e.target as Node)) set(false); }; addEventListener("pointerdown", off, true); addEventListener("resize", off); return () => { removeEventListener("pointerdown", off, true); removeEventListener("resize", off); }; }, [open]);
+  const pick = (i: number) => { onChange(options[i][0]); set(false); ref.current?.focus(); };
+  return <>
+    <button type="button" ref={ref} id={id} className="input select" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? list : undefined} aria-label={`${label}: ${name}`} onClick={() => set(!open)} onKeyDown={(e) => { if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (!open) set(true); else setOn((on + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length); } else if (open && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); pick(on); } else if (e.key === "Escape" && open) { e.stopPropagation(); set(false); } }}><span>{render ? render(value, name) : name}</span><ChevronDown size={14} /></button>
+    {open && createPortal(<div className="menu" role="listbox" id={list} aria-label={label} style={{ left: pos.left, top: pos.top, minWidth: pos.width, transformOrigin: pos.up ? "50% 100%" : "50% 0" }}>{options.map(([v, n], i) => <div key={v} role="option" aria-selected={v === value} className={i === on ? "on" : ""} onPointerEnter={() => setOn(i)} onClick={() => pick(i)}><span>{render ? render(v, n) : n}</span>{v === value && <Check size={14} />}</div>)}</div>, document.body)}
+  </>;
+}
+export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: [T, ReactNode, string?][]; onChange: (v: T) => void; label: string }) {
+  return <div className="tabs" role="radiogroup" aria-label={label}>{options.map(([v, n, tip]) => <button type="button" role="radio" aria-checked={v === value} aria-label={tip} data-tip={tip} key={v} onClick={() => onChange(v)}>{n}</button>)}</div>;
+}
+/** A number you can drag, type or nudge. */
+export function Num({ value, min, max, step = 0.1, unit = "s", onChange, label }: { value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; label: string }) {
+  const [text, setText] = useState<string | null>(null), dp = step < 0.1 ? 2 : step < 1 ? 1 : 0, set = (v: number) => onChange(+Math.min(max, Math.max(min, v)).toFixed(3)), pct = ((value - min) / (max - min)) * 100;
+  return <div className="num"><input type="range" aria-label={label} min={min} max={max} step={step} value={value} style={{ "--p": `${pct}%` } as any} onChange={(e) => set(+e.target.value)} /><label className="input"><input aria-label={`${label}, exact`} value={text ?? value.toFixed(dp)} onFocus={(e) => { setText(value.toFixed(dp)); requestAnimationFrame(() => e.target.select()); }} onChange={(e) => setText(e.target.value)} onBlur={() => { const v = parseFloat(text ?? ""); if (Number.isFinite(v)) set(v); setText(null); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setText(null); e.currentTarget.blur(); } if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); const v = value + (e.key === "ArrowUp" ? step : -step) * (e.shiftKey ? 10 : 1); set(v); setText(Math.min(max, Math.max(min, v)).toFixed(dp)); } }} />{unit}</label></div>;
+}
+export function Row({ label, children, hint, top }: { label: string; children: ReactNode; hint?: string; top?: boolean }) { return <div className={`row ${top ? "top" : ""}`}><span className="lab">{label}</span><div>{children}{hint && <p className="hint">{hint}</p>}</div></div>; }
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) { return <button type="button" role="switch" aria-checked={on} aria-label={label} className="switch" onClick={() => onChange(!on)}><i /></button>; }
+export function Sheet({ title, sub, onClose, children, width = 720, foot }: { title: string; sub?: string; onClose: () => void; children: ReactNode; width?: number; foot?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const was = document.activeElement as HTMLElement | null; ref.current?.focus(); const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } if (e.key === "Tab" && ref.current) { const f = [...ref.current.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),textarea,[tabindex='0']")]; if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (e.shiftKey && (document.activeElement === a || document.activeElement === ref.current)) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }; document.addEventListener("keydown", k); return () => { document.removeEventListener("keydown", k); was?.focus?.(); }; }, []);
+  return createPortal(<div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}><div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} style={{ width }}><header><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div><Button icon={<X size={16} />} aria-label="Close" onClick={onClose} /></header><div className="body">{children}</div>{foot && <footer>{foot}</footer>}</div></div>, document.body);
+}

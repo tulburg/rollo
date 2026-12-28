@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "resources": {
+      "../dist": "dist",
+      "../skills/rollo": "skills/rollo",
+      "gen/rollo-engine": "rollo-engine",
+      "../LICENSE": "LICENSE",
+      "gen/THIRD-PARTY.txt": "THIRD-PARTY.txt"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

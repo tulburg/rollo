@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs Rollo from the folder this skill lives in, or from the installed app.
+here="$0"; while [ -L "$here" ]; do to="$(readlink "$here")"; case "$to" in /*) here="$to" ;; *) here="$(dirname "$here")/$to" ;; esac; done
+skill="$(cd "$(dirname "$here")/.." && pwd -P)"; root="$(cd "$skill/../.." && pwd -P)"
+PATH="$PATH:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH ROLLO_SKILL_DIR="$skill"
+if [ -f "$root/server/cli.ts" ]; then
+  command -v bun >/dev/null || { echo "Rollo needs Bun: https://bun.sh" >&2; exit 1; }
+  [ -d "$root/node_modules" ] || (cd "$root" && bun install >&2) || exit 1
+  [ -f "$root/dist/render.html" ] || (cd "$root" && bun run build >&2) || exit 1
+  exec bun "$root/server/cli.ts" "$@"
+fi
+for app in "$root" "/Applications/Rollo.app/Contents/Resources" "$HOME/Applications/Rollo.app/Contents/Resources"; do
+  [ -x "$app/rollo-engine" ] && ROLLO_WEB_DIR="$app/dist" exec "$app/rollo-engine" "$@"
+done
+echo "Rollo is not here. Get the app, or clone the repository: https://github.com/tulburg/rollo" >&2; exit 1
