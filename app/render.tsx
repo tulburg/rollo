@@ -29,10 +29,10 @@ function hideBacks() {
     for (const e of l) { let m = flat(e); for (let p = e.parentElement; p && getComputedStyle(p).transformStyle === "preserve-3d"; p = p.parentElement) m = flat(p).multiply(m); const back = m.m11 * m.m22 - m.m12 * m.m21 < 0; if (back) e.style.setProperty("visibility", "hidden", "important"); else e.style.removeProperty("visibility"); } }
 }
 /** Moves the film into a canvas. Says no where the browser cannot do it, and the pictures are then taken one by one. */
-async function quick(scale: number, fps: number): Promise<boolean> {
+async function quick(scale: number, fps: number, still = false): Promise<boolean> {
   try {
-    if (!("requestPaint" in HTMLCanvasElement.prototype) || !("drawElementImage" in CanvasRenderingContext2D.prototype) || /* Only a video that a scene shows is in the way. */ film.assets.some((a) => a.kind === "video" && JSON.stringify(film.scenes).includes(a.id)) || !(await VideoEncoder.isConfigSupported(setup(scale, fps))).supported) return false;
-    if (!cv) { const el = document.getElementById("root")!; cv = document.createElement("canvas"); cv.width = W * scale; cv.height = H * scale; cv.setAttribute("content", "drawable"); cv.setAttribute("layoutsubtree", ""); el.setAttribute("drawable", ""); cv.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;display:block`; el.style.cssText = `width:${W}px;height:${H}px`; pen = cv.getContext("2d", { alpha: false }); pen.scale(scale, scale); document.body.append(cv); cv.append(el); }
+    if (!("requestPaint" in HTMLCanvasElement.prototype) || !("drawElementImage" in CanvasRenderingContext2D.prototype) || /* Only a video that a scene shows is in the way. */ film.assets.some((a) => a.kind === "video" && JSON.stringify(film.scenes).includes(a.id)) || (!still && !(await VideoEncoder.isConfigSupported(setup(scale, fps))).supported)) return false;
+    if (!cv) { const el = document.getElementById("root")!; cv = document.createElement("canvas"); cv.width = Math.round(W * scale); cv.height = Math.round(H * scale); cv.setAttribute("content", "drawable"); cv.setAttribute("layoutsubtree", ""); el.setAttribute("drawable", ""); cv.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;display:block`; el.style.cssText = `width:${W}px;height:${H}px`; pen = cv.getContext("2d", { alpha: false }); pen.scale(scale, scale); document.body.append(cv); cv.append(el); }
     await seek(0); await paint(1); return true;
   } catch { return false; }
 }
@@ -48,4 +48,31 @@ async function encode(from: number, frames: number, fps: number, sub: number, sc
 }
 /** The canvas as a picture, to compare it with the page itself. */
 async function drawn(t: number) { await seek(t); await paint(1); return cv!.toDataURL("image/png").split(",")[1]; }
-(window as any).rollo = { seek, ready, quick, encode, drawn, film, faults: () => faults(W, H), pointer: () => pointer(W, H), stillness };
+/* An animated WebP holds only what changed from one picture to the next, in squares of 16 so that no edge falls inside one. */
+const CELL = 16; let shown: ImageData | null = null, sheet: OffscreenCanvas | undefined;
+async function change(now: ImageData, quality: number): Promise<{ x: number; y: number; w: number; h: number; data?: string; mask?: string }> {
+  const { width: w, height: h } = now, was = shown, cols = Math.ceil(w / CELL), rows = Math.ceil(h / CELL), a = new Uint32Array(now.data.buffer), b = was && new Uint32Array(was.data.buffer), on = new Uint8Array(cols * rows); let x0 = cols, y0 = rows, x1 = -1, y1 = -1;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { let hit = !b; for (let j = y * CELL; !hit && j < Math.min(h, (y + 1) * CELL); j++) for (let i = j * w + x * CELL, e = j * w + Math.min(w, (x + 1) * CELL); i < e; i++) { const p = a[i], q = b![i]; if (p !== q && (Math.abs((p & 255) - (q & 255)) > 2 || Math.abs(((p >> 8) & 255) - ((q >> 8) & 255)) > 2 || Math.abs(((p >> 16) & 255) - ((q >> 16) & 255)) > 2)) { hit = true; break; } } if (hit) { on[y * cols + x] = 1; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  if (x1 < 0) return { x: 0, y: 0, w: 1, h: 1 };
+  const px = x0 * CELL, py = y0 * CELL, pw = Math.min(w, (x1 + 1) * CELL) - px, ph = Math.min(h, (y1 + 1) * CELL) - py, cut = new ImageData(pw, ph), c = new Uint32Array(cut.data.buffer), mask = new ImageData(pw, ph), m = new Uint32Array(mask.data.buffer);
+  if (!shown) shown = new ImageData(w, h); const s = new Uint32Array(shown.data.buffer), is = (x: number, y: number) => x >= 0 && y >= 0 && x < cols && y < rows && on[y * cols + x]; let holes = false;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const mine = is(x, y), near = mine || is(x - 1, y) || is(x + 1, y) || is(x, y - 1) || is(x, y + 1) || is(x - 1, y - 1) || is(x + 1, y - 1) || is(x - 1, y + 1) || is(x + 1, y + 1), mid = a[Math.min(h - 1, y * CELL + 8) * w + Math.min(w - 1, x * CELL + 8)]; if (!mine) holes = true;
+    // What did not change is see-through. Its colour stays beneath, because the packing lets neighbours run into each other a little.
+    for (let j = y * CELL; j < Math.min(h, (y + 1) * CELL); j++) { const from = j * w + x * CELL, l = a.subarray(from, j * w + Math.min(w, (x + 1) * CELL)), to = (j - py) * pw + x * CELL - px; if (mine) { s.set(l, from); m.fill(0xff000000, to, to + l.length); } if (near) c.set(l, to); else c.fill(mid, to, to + l.length); }
+  }
+  const save = async (d: ImageData) => { sheet ??= new OffscreenCanvas(1, 1); sheet.width = pw; sheet.height = ph; sheet.getContext("2d")!.putImageData(d, 0, 0); const r = new FileReader(), blob = await sheet.convertToBlob({ type: "image/webp", quality }); await new Promise((ok) => { r.onload = ok; r.readAsDataURL(blob); }); return String(r.result).split(",")[1]; };
+  return { x: px, y: py, w: pw, h: ph, data: await save(cut), ...(holes ? { mask: await save(mask) } : {}) };
+}
+/** The film in a canvas, small enough for a page. Says no where the browser cannot draw it that way. */
+async function small(scale: number): Promise<boolean> { return quick(scale, 30, true); }
+/** A piece of the film as WebP pictures. Unless it begins with a whole one, it goes on from the picture before it. */
+async function pack(from: number, frames: number, fps: number, whole: boolean, quality: number) {
+  const res = [], see = async (t: number) => { await seek(t); await paint(1); return pen.getImageData(0, 0, cv!.width, cv!.height) as ImageData; }; shown = whole ? null : await see(from - 1 / fps);
+  for (let f = 0; f < frames; f++) res.push(await change(await see(from + f / fps), quality)); return res;
+}
+/** The same from a photograph of the page, for browsers that cannot draw it into a canvas. */
+async function packShot(jpeg: string, first: "whole" | "before" | "", quality: number) { const i = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + jpeg)).blob()), c = new OffscreenCanvas(i.width, i.height), x = c.getContext("2d")!; x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, i.width, i.height); if (first === "before") { shown = d; return null; } if (first === "whole") shown = null; return change(d, quality); }
+/** One scene by itself, as a part of the way through it, for the timeline's pictures. */
+async function lone(id: string, part: number) { const s = film.scenes.find((x) => x.id === id)!; flushSync(() => root.render(<div style={{ position: "relative", width: W, height: H, overflow: "hidden" }}><FilmFrame film={{ ...film, scenes: [s] }} t={s.duration * part} url={url} /></div>)); const wait = [...document.querySelectorAll("video"), ...roots().flatMap((r) => [...r.querySelectorAll("video")])].map(settled); if (wait.some(Boolean)) await Promise.all(wait); await Promise.all([...document.images, ...roots().flatMap((r) => [...r.querySelectorAll("img")])].map((i) => i.complete || i.decode().catch(() => {}))); }
+(window as any).rollo = { seek, lone, ready, quick, encode, small, pack, packShot, drawn, film, faults: () => faults(W, H), pointer: () => pointer(W, H), stillness };

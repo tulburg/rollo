@@ -24,7 +24,15 @@ export type Scene = {
   out: Transition;
 };
 export type Theme = { accent: string; font: FontId; backdrop: Backdrop; grain: boolean };
-export type Sound = { music: MusicId; file?: string; musicVolume: number; effects: boolean; effectsVolume: number; /** The scene the music drops on, or "none". Without it, a scene a little past the middle. */ drop?: string };
+/** What the music does from here on, until the next one. It moves with its scene: `at` is seconds after that scene takes over the picture. */
+export type Direction = { id: string; kind: string; scene?: string; at: number; /** In the person's own words. */ say?: string };
+/** One point in time in the music. */
+export type Moment = { id: string; kind: string; scene?: string; at: number };
+/** A finished song, already cut to the film. It fits as long as the film still has the same `cut`. */
+export type Take = { id: string; file: string; cut: string; /** The words it was made from. */ words?: string; /** How far the drop and the last hit are from where they belong, in seconds. */ drop: number; hit: number };
+export type Sound = { music: MusicId; file?: string; musicVolume: number; effects: boolean; effectsVolume: number; /** The scene the music drops on, or "none". Without it, a scene a little past the middle. */ drop?: string;
+  directions?: Direction[]; moments?: Moment[]; /** How the song should sound, in words. */ style?: string; takes?: Take[]; /** The take that plays. */ take?: string; /** Who plays the finished music. Left out: Rollo's band, or the maker of the takes an earlier film already has. */ model?: MusicModel };
+export type MusicModel = "band" | "ace";
 /** Parts of the product rebuilt from its own code, shared by every scene of one film. */
 export type Kit = { css: string; parts: Record<string, string>; words?: Record<string, string>; pics?: Record<string, string> };
 export type Film = {
@@ -35,4 +43,6 @@ export type Film = {
 export type FilmSummary = Pick<Film, "id" | "name" | "format" | "updatedAt" | "project"> & { film: Film };
 
 export const SIZES: Record<Format, [number, number]> = { "16:9": [1920, 1080], "1:1": [1080, 1080], "4:5": [1080, 1350], "9:16": [1080, 1920] };
+/** The moments of a scene that the timeline has pictures of, from its start to its end. */
+export const THUMB_AT = [0.22, 0.33, 0.44, 0.55, 0.66, 0.77, 0.86, 0.94];
 export const uid = (p = "") => p + Math.random().toString(36).slice(2, 9);

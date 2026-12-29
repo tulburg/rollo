@@ -12,7 +12,7 @@ mkdirSync(FILMS, { recursive: true });
 const ok = (id: string) => { if (!/^[\w-]+$/.test(id)) throw new Error("Bad film id"); return id; };
 export const dir = (id: string) => join(FILMS, ok(id));
 export const assetPath = (id: string, file: string) => join(dir(id), "assets", basename(file));
-export async function load(id: string): Promise<Film> { const f = JSON.parse(await Bun.file(join(dir(id), "film.json")).text()); /* A joint from early films that no longer exists. */ for (const s of f.scenes ?? []) if (s.out?.type === "morph") s.out = { type: "flow", duration: 0.5 }; return f; }
+export async function load(id: string): Promise<Film> { const f = JSON.parse(await Bun.file(join(dir(id), "film.json")).text()); /* A joint from early films that no longer exists. */ for (const s of f.scenes ?? []) if (s.out?.type === "morph") s.out = { type: "flow", duration: 0.5 }; /* The first volumes let the music cover the effects. Whoever never touched them gets the new ones. */ if (f.sound && f.sound.musicVolume === 0.7 && f.sound.effectsVolume === 0.8) f.sound = { ...f.sound, musicVolume: 0.6, effectsVolume: 1 }; return f; }
 const turn = new Map<string, Promise<unknown>>();
 /** Saves of one film happen one after another, in the order they were asked for. */
 export function save(film: Film): Promise<Film> { const next = (turn.get(film.id) ?? Promise.resolve()).catch(() => {}).then(() => put(film)); turn.set(film.id, next); return next; }

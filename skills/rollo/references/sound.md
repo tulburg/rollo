@@ -35,7 +35,7 @@ Cuts feel best on the beat. A beat lasts 60 divided by the tempo: 0.536 seconds 
 | slide | a short smooth brush | panels, drawers, small moves |
 | paper | a sheet moving | documents, cards, pages |
 | zip | a quick upward flick | things that shoot off, expand, send |
-| whoosh | wind passing from side to side | camera moves, takeovers |
+| whoosh | a smooth breath of air passing from side to side, with a hum in the song's key | camera moves, takeovers |
 | rise | climbs for its length, starting at t | before a reveal |
 | swell | a backwards chord that ARRIVES at t | leading into the exact frame of a reveal |
 | thud | a soft heavy landing | big things set down |
@@ -50,4 +50,5 @@ Cuts feel best on the beat. A beat lasts 60 divided by the tempo: 0.536 seconds 
 - Layer the big moments: a swell that arrives, an impact on the frame, glass or sparkle just after.
 - Small sounds are what people love without knowing it: the tick as a pointer crosses three rows, the snap at the end of a drag, the paper under a card. Give each scene one.
 - Leave room. A sound for everything that matters, none for what does not, and at least one moment in the film with almost no sound at all.
+- The music never gets quieter for a sound. Rollo lifts a quiet sound until it is just above the music under it, so gain is about character, not about being heard.
 - Gain: 0.2 to 0.4 for texture, 0.5 to 0.7 for actions, 0.8 to 1 for the few big ones.

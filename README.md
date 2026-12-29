@@ -47,11 +47,13 @@ It takes about an hour. Each finished stage is kept. If you reach your Claude li
 ## Perfect it
 
 - **New scene**: press + between any two scenes, or at either end, and say what should happen. Claude gets your message, the Rollo skill, and the scenes around it.
-- **Stage** plays the film with sound. Click any words in the picture to edit them.
-- **Timeline** holds the scenes. Drag to reorder, drag an edge to change the length, click the round button between two scenes to change the cut.
-- **Music drop** chooses the scene the song lands on. The song builds up to it, drops exactly on its cut, and is written again whenever you change the film.
+- **Stage** plays the film with sound. Point at any words in the picture and click to change them right there. Return keeps the change, Escape undoes it.
+- **Timeline** holds the scenes. Between two of them, the button at the top changes the transition, the + at the bottom adds a scene, and the border itself drags to make a scene longer or shorter. Drag a card to move it. The strip below shows the whole film; drag its frame to get around.
+- **Music** runs under the scenes as directions: Quiet, Groove, Hook, Break, Build, Drop and End. Rollo writes the first set from your film. Press the lane to add one, drag to move or stretch it, and say in your own words what should happen there. A Hit, a Stop or a Swell marks one moment. Each one moves with its scene.
+- **Make the music** shows when the film uses a music model, and turns the directions into a real song (see [Music](#music)). Until then, and whenever the cut changes, Rollo's own band plays them at once.
 - **Flow** lays every cut out as a strip of frames, so you can see how the film moves.
-- **Ask Claude** at the top changes anything in words. The eye has Claude watch the film and improve it.
+- **Ask Claude** in the sidebar, about the selected scene or, with nothing selected, the whole film. Drop in pictures or notes to go with your message. "Watch it and improve it" is a fine message too.
+- **Film settings**, beside Export, holds the shape, size, music model, color and type.
 
 The editor plays live and may skip a frame on a busy Mac. The exported video never does. To see a frame exactly as the video draws it, press X.
 
@@ -69,9 +71,13 @@ The editor plays live and may skip a frame on a busy Mac. The exported video nev
 | ⌘K | Ask Claude |
 | ⌘E | Export |
 
-Rollo makes all of its sound itself: seven songs that follow the length and the cuts of your film, and twenty effects that play in the key of the song.
+### Music
 
-Films export to `~/Movies/Rollo` as MP4 (1080p or 4K, 60 frames a second, with motion blur) or GIF. The graphics and media chips do the work, eight pieces at a time, so 35 seconds of film take about 18 seconds on an M2 Max. Your films are kept in `~/Library/Application Support/Rollo`.
+Rollo has a band of its own: seven styles that follow your directions and your cuts as you edit, and twenty effects that play in the key of the song. The music keeps a steady level, and each effect is set just above it, so you always hear both.
+
+The band plays every film unless you choose another music model. In **Film settings**, pick [ACE Music](https://acemusic.ai) V1 Flash for a finished song, made on your Mac. It makes three takes, cuts each one to the film, and only keeps those whose drop and last hit are within 0.05 seconds of your cuts. If the model is not on your Mac yet, you can download it there. Rollo asks first, and gets it from its makers (12 GB, on a Mac with an Apple chip). It is not part of Rollo and has [its own license](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE), free under $500k yearly revenue. Without it, everything else works.
+
+Films export to `~/Movies/Rollo` as MP4 (1080p or 4K, 60 frames a second, with motion blur), GIF or WebP. A WebP plays by itself in a README and is sharper than a GIF. The graphics and media chips do the work, eight pieces at a time, so 35 seconds of film take about 18 seconds on an M2 Max. Your films are kept in `~/Library/Application Support/Rollo`.
 
 ## Privacy
 

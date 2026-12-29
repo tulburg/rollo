@@ -1,19 +1,24 @@
 import { useSyncExternalStore } from "react";
-import { uid, type Asset, type Film, type Scene } from "../shared/types.ts";
+import { uid, type Asset, type Film, type Scene, type Take } from "../shared/types.ts";
 import { defOf, TRANSITIONS } from "../engine/registry.ts";
-import { dropScene } from "../engine/songs.ts";
+import { cutsOf, retie } from "../engine/directions.ts";
+import { shape } from "../engine/songs.ts";
 import { layout } from "../engine/timeline.ts";
 import * as P from "./player.ts";
 
-export type Sel = { kind: "scene" | "cut"; id: string } | null;
+export type Sel = { kind: "scene" | "cut" | "part" | "moment"; id: string } | null;
+/** The music maker on this Mac: whether it is here, being fetched, or busy with a song. */
+export type Maker = { able: boolean; here: boolean; size: number; free: number; getting: { state: string; done: number; left?: number; say: string; error?: string } | null; making: { film: string; state: "working" | "done" | "failed" | "stopped"; take: number; of: number; say: string; left: number; takes: Take[]; best?: string; error?: string } | null };
 export type Job = { id: string; state: string; done: number; total: number; startedAt: number; endedAt?: number; path?: string; error?: string; note: string };
 /** What Claude is doing right now. "after" says where the new scene will land. */
 export type Asking = { say: string; since: number; scene?: boolean; after?: string | null };
-type State = { screen: "home" | "edit"; film: Film | null; sel: Sel; view: "stage" | "flow"; sheet: null | { kind: "scene"; at: number } | { kind: "media"; pick?: (a: Asset) => void; icon?: boolean } | { kind: "export" }; saving: "saved" | "saving" | "failed"; toast: { text: string; bad?: boolean; undo?: boolean } | null; job: Job | null; asking: Asking | null; /** This frame as the video draws it: a picture, or on its way. */ exact: string | null };
-let s: State = { screen: "home", film: null, sel: null, view: "stage", sheet: null, saving: "saved", toast: null, job: null, asking: null, exact: null };
+/** Something sent along with a message. */
+export type Item = { key: string; name: string; kind: "image" | "video" | "audio" | "text"; file: File; url?: string; asset?: string };
+type State = { screen: "home" | "edit"; film: Film | null; sel: Sel; view: "stage" | "flow"; sheet: null | { kind: "scene"; at: number } | { kind: "media"; pick?: (a: Asset) => void; icon?: boolean } | { kind: "export" } | { kind: "maker"; song?: boolean }; maker: Maker | null; /** The film that gets its song as soon as the maker is here. */ song: string | null; saving: "saved" | "saving" | "failed"; toast: { text: string; bad?: boolean; undo?: boolean } | null; job: Job | null; asking: Asking | null; /** What is being written to Claude, whatever is selected meanwhile. */ draft: { text: string; files: Item[] }; /** The film's shape and look, shown in the sidebar's place. */ settings: boolean; /** Another way across a cut, played in the preview while the pointer is on it. */ trial: { id: string; type: string } | null; /** When the message box last took a file. */ dropped: number; /** This frame as the video draws it: a picture, or on its way. */ exact: string | null };
+let s: State = { screen: "home", film: null, sel: null, view: "stage", sheet: null, saving: "saved", toast: null, job: null, asking: null, draft: { text: "", files: [] }, settings: false, trial: null, dropped: 0, exact: null, maker: null, song: null };
 const subs = new Set<() => void>();
 export const get = () => s;
-export function set(p: Partial<State>) { s = { ...s, ...p }; subs.forEach((f) => f()); }
+export function set(p: Partial<State>) { /* Choosing something shows it, so whatever was open in its place closes. */ s = { ...s, ...("sel" in p ? { settings: false, trial: null } : {}), ...p }; subs.forEach((f) => f()); }
 export function use<T>(f: (s: State) => T): T { return useSyncExternalStore((c) => (subs.add(c), () => subs.delete(c)), () => f(s)); }
 
 export async function api<T = any>(path: string, o: { method?: string; body?: any; raw?: BodyInit } = {}): Promise<T> {
@@ -41,9 +46,9 @@ export async function flush() {
 export function undo() { const f = past.pop(); if (!f || !s.film) return; future.push(s.film); lastKey = ""; commit(f); tidy(); }
 export function redo() { const f = future.pop(); if (!f || !s.film) return; past.push(s.film); lastKey = ""; commit(f); tidy(); }
 export const canUndo = () => past.length > 0, canRedo = () => future.length > 0;
-const tidy = () => { if (s.sel && !s.film!.scenes.some((x) => x.id === s.sel!.id)) set({ sel: null }); };
+const tidy = () => { const q = s.sel, f = s.film!; if (q && !(q.kind === "part" ? shape(f)?.parts : q.kind === "moment" ? f.sound.moments : f.scenes)?.some((x) => x.id === q.id)) set({ sel: null }); };
 
-export async function open(id: string) { const film = await api<Film>("films/" + id); past = []; future = []; dirty = false; set({ film, screen: "edit", sel: null, view: "stage", sheet: null, saving: "saved" }); history.replaceState(null, "", "#" + id); }
+export async function open(id: string) { const film = await api<Film>("films/" + id); past = []; future = []; dirty = false; set({ film, screen: "edit", sel: null, draft: { text: "", files: [] }, view: "stage", sheet: null, saving: "saved" }); history.replaceState(null, "", "#" + id); }
 export async function home() { await flush(); history.replaceState(null, "", " "); set({ screen: "home", sel: null, sheet: null }); }
 window.addEventListener("pagehide", () => { if (dirty && s.film) fetch("/api/films/" + s.film.id, { method: "PUT", body: JSON.stringify(s.film), headers: { "content-type": "application/json" }, keepalive: true }); });
 
@@ -54,7 +59,6 @@ new EventSource("/api/events").onmessage = async (e) => {
 };
 
 /* Claude */
-export const NEW_IDEA = "Throw this scene's staging away and design it again with a clearly different idea: another moment, composition and motion. Keep what it says about the product and how it meets the scenes around it.";
 type Task = { id: string; state: "working" | "done" | "failed"; say: string; result?: any; error?: string };
 /** Claude can take minutes, so the work runs in the engine and the app asks how it is going. */
 async function claude(path: string, body: any, about: Partial<Asking>): Promise<any> {
@@ -64,14 +68,29 @@ async function claude(path: string, body: any, about: Partial<Asking>): Promise<
   if (t.state === "failed") throw new Error(t.error); return t.result;
 }
 /** Sends the film to Claude and puts the answer in as one step that can be undone. */
-export async function askClaude(ask: string, scene?: string, kind: "direct" | "review" = "direct"): Promise<boolean> {
+export async function askClaude(ask: string, scene?: string, more: { files?: { id?: string; name: string; text?: string }[] } = {}): Promise<boolean> {
   const film = s.film; if (s.asking || !film) return false;
-  try { if (kind === "review") await flush(); const r = await claude(`films/${film.id}/${kind}`, { ask, film, scene }, {}); if (s.film?.id !== film.id) return false;
+  try { await flush(); const r = await claude(`films/${film.id}/direct`, { ask, film, scene, ...more }, {}); if (s.film?.id !== film.id) return false;
     // Scenes edited by hand while Claude was thinking keep those edits unless Claude changed that very scene.
     const was = new Map(film.scenes.map((x) => [x.id, x])), now = new Map(s.film.scenes.map((x) => [x.id, x])), scenes = (r.scenes as Scene[]).filter((x) => now.has(x.id) || !was.has(x.id)).map((x) => (JSON.stringify(x) === JSON.stringify(was.get(x.id)) ? now.get(x.id) ?? x : x)), got = new Set(scenes.map((x) => x.id));
     // A scene that was added in the meantime stays where it is.
     s.film.scenes.forEach((x, i) => { if (!was.has(x.id) && !got.has(x.id)) scenes.splice(i, 0, x); });
-    edit((f) => ({ ...f, scenes, theme: r.theme, sound: { ...f.sound, music: r.sound.music }, ...(r.kit ? { kit: r.kit } : {}), ...(r.cover ? { cover: r.cover } : {}) })); tidy(); toast(r.said, { undo: true }); return true; } catch (e) { fail(e); return false; } finally { set({ asking: null }); }
+    edit((f) => ({ ...f, scenes, theme: r.theme, sound: { ...f.sound, music: r.sound.music, ...(r.sound.music !== f.sound.music ? { style: undefined } : {}) }, ...(r.kit ? { kit: r.kit } : {}), ...(r.cover ? { cover: r.cover } : {}) })); tidy(); toast(r.said, { undo: true }); return true; } catch (e) { fail(e); return false; } finally { set({ asking: null }); }
+}
+const TEXT = /\.(txt|md|markdown|csv|json|html?|css|[jt]sx?|xml|ya?ml|swift|py|rs|go)$/i, kindOf = (f: File): Item["kind"] | null => (/^image\//.test(f.type) ? "image" : /^video\//.test(f.type) ? "video" : /^audio\//.test(f.type) ? "audio" : /^text\//.test(f.type) || TEXT.test(f.name) ? "text" : null);
+/** Puts files beside the message. Nothing leaves this box until it is sent. */
+export function attach(files: Iterable<File>) {
+  const l = [...files], ok = l.flatMap((file): Item[] => { const kind = kindOf(file); return kind ? [{ key: uid("i"), name: file.name || "Pasted picture.png", kind, file, url: kind === "image" ? URL.createObjectURL(file) : undefined }] : []; });
+  if (ok.length) set({ draft: { ...s.draft, files: [...s.draft.files, ...ok].slice(0, 12) } }); if (ok.length < l.length) throw new Error("Only pictures, videos, music and text files can be sent.");
+}
+export function detach(key: string) { const x = s.draft.files.find((q) => q.key === key); if (x?.url) URL.revokeObjectURL(x.url); set({ draft: { ...s.draft, files: s.draft.files.filter((q) => q.key !== key) } }); }
+/** Sends what is in the message box. Pictures join the film first, so Claude can use them in it. What was written stays until it worked. */
+export async function send(scene?: string) {
+  const { text, files } = s.draft, id = s.film?.id; if (!text.trim() || s.asking || !id) return; set({ asking: { say: files.length ? "Adding your files" : "Starting", since: Date.now() } });
+  const sent: { id?: string; name: string; text?: string }[] = [];
+  try { for (const x of files) { if (x.kind === "text") { sent.push({ name: x.name, text: (await x.file.text()).slice(0, 40_000) }); continue; } if (!x.asset) { const got = await upload([x.file]); if (s.film?.id !== id) return set({ asking: null }); x.asset = got[0]?.id ?? "music"; } sent.push(x.asset === "music" ? { name: x.name, text: "A music file. It is the film's music from now on." } : { id: x.asset, name: x.name }); } }
+  catch (e) { set({ asking: null }); return fail(e); }
+  set({ asking: null }); if (await askClaude(text.trim(), scene, { files: sent })) { for (const x of files) if (x.url) URL.revokeObjectURL(x.url); set({ draft: { text: "", files: [] } }); }
 }
 /** A message becomes a scene, placed after the one given, or first. */
 export async function newScene(ask: string, after: string | null): Promise<string | null> {
@@ -90,13 +109,13 @@ export async function showExact() {
 /* Edits */
 export const patchScene = (id: string, p: Partial<Scene>, key?: string) => edit((f) => ({ ...f, scenes: f.scenes.map((x) => (x.id === id ? { ...x, ...p } : x)) }), key);
 export const patchProps = (id: string, p: Record<string, any>, key?: string) => edit((f) => ({ ...f, scenes: f.scenes.map((x) => (x.id === id ? { ...x, props: { ...x.props, ...p } } : x)) }), key);
-export function removeScene(id: string) { const i = s.film!.scenes.findIndex((x) => x.id === id), n = s.film!.scenes[i + 1] ?? s.film!.scenes[i - 1]; /* Two scenes that never met have no match cut between them. */ const p = s.film!.scenes[i - 1], heal = p && n && i < s.film!.scenes.length - 1 && p.out.type === "cut" && s.film!.scenes[i].out.type === "cut"; edit((f) => ({ ...f, scenes: f.scenes.filter((x) => x.id !== id).map((x) => (heal && x.id === p.id ? { ...x, out: { type: "flow", duration: 0.5 } } : x)) })); set({ sel: n ? { kind: "scene", id: n.id } : null }); toast("Scene deleted", { undo: true }); }
+export function removeScene(id: string) { const i = s.film!.scenes.findIndex((x) => x.id === id), n = s.film!.scenes[i + 1] ?? s.film!.scenes[i - 1]; /* Two scenes that never met have no match cut between them. */ const p = s.film!.scenes[i - 1], heal = p && n && i < s.film!.scenes.length - 1 && p.out.type === "cut" && s.film!.scenes[i].out.type === "cut"; edit((f) => ({ ...f, sound: retie(f, id), scenes: f.scenes.filter((x) => x.id !== id).map((x) => (heal && x.id === p.id ? { ...x, out: { type: "flow", duration: 0.5 } } : x)) })); set({ sel: n ? { kind: "scene", id: n.id } : null }); toast("Scene deleted", { undo: true }); }
 export function copyScene(id: string) { const n = uid("s"); edit((f) => ({ ...f, scenes: f.scenes.flatMap((x) => (x.id === id ? [x, { ...structuredClone(x), id: n }] : [x])) })); set({ sel: { kind: "scene", id: n } }); }
 export function moveScene(id: string, to: number) { edit((f) => { const i = f.scenes.findIndex((x) => x.id === id), l = [...f.scenes], [x] = l.splice(i, 1); l.splice(to > i ? to - 1 : to, 0, x); return { ...f, scenes: l }; }); }
 export function setCut(id: string, type: string) { const t = TRANSITIONS.find((x) => x.type === type)!, old = s.film!.scenes.find((x) => x.id === id)!.out; patchScene(id, { out: { type: t.type, duration: t.duration, ...(t.dir ? { dir: old.dir ?? "left" } : {}) } }); }
 /** Moves every cut to the nearest beat by nudging scene lengths. */
 export function toBeat(bpm: number) {
-  const beat = 60 / bpm; edit((f) => { const top = dropScene(f), scenes = f.scenes.map((x) => ({ ...x })); for (let i = 0; i < scenes.length; i++) { const { slots } = layout({ scenes }), mid = i < scenes.length - 1 ? slots[i].end - slots[i].overlap / 2 : slots[i].end; let /* The drop needs a whole bar, the others a beat. */ step = scenes[i + 1]?.id === top ? beat * 4 : beat, want = Math.round(mid / step) * step; const min = defOf(scenes[i]).min; while (scenes[i].duration + want - mid < min) want += step; scenes[i].duration = +(scenes[i].duration + want - mid).toFixed(3); } return { ...f, scenes }; }); toast("Every cut now lands on the beat", { undo: true });
+  const beat = 60 / bpm; edit((f) => { const w = shape(f), hit = w && cutsOf(f).filter((c) => Math.abs(c.t - w.hit) < 0.05 || (w.peak > 0 && Math.abs(c.t - w.from - w.peak * w.bar) < 0.05)).map((c) => c.id), scenes = f.scenes.map((x) => ({ ...x })); for (let i = 0; i < scenes.length; i++) { const { slots } = layout({ scenes }), mid = i < scenes.length - 1 ? slots[i].end - slots[i].overlap / 2 : slots[i].end; let /* The drop and the last hit need a whole bar, the others a beat. */ step = hit?.includes(scenes[i + 1]?.id) ? beat * 4 : beat, want = Math.round(mid / step) * step; const min = defOf(scenes[i]).min; while (scenes[i].duration + want - mid < min) want += step; scenes[i].duration = +(scenes[i].duration + want - mid).toFixed(3); } return { ...f, scenes }; }); toast("Every cut now lands on the beat", { undo: true });
 }
 export async function upload(files: Iterable<File>, icon = false): Promise<Asset[]> {
   const film = s.film!, res: Asset[] = [];

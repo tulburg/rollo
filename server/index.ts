@@ -8,7 +8,11 @@ import { SKILL } from "./rules.ts";
 import { insert, polish, produce } from "./studio.ts";
 import { details, inside, projects } from "./projects.ts";
 import { jobs, startExport, still, strips, sweep } from "./render.ts";
+import { thumbPath, thumbs, tidy, used } from "./thumbs.ts";
+import * as maker from "./maker.ts";
 import { addAsset, assetPath, dir, FILMS, isAudio, list, load, OUT, run, save, trash } from "./store.ts";
+/** Claude watches the whole film and mends what is not good enough yet. */
+async function rewatch(f: Film, notes: string, wish: string, say: (s: string) => Promise<void> | void) { const r = (await polish(base(), f, notes, { wish, say })).film, n = r.scenes.filter((x, i) => x !== f.scenes[i]).length; return { ...r, said: n ? `${n} ${n === 1 ? "scene is" : "scenes are"} better now` : "Nothing to fix. It holds up." }; }
 
 const PORT = Number(process.env.ROLLO_PORT ?? 4420), WEB = resolve(process.env.ROLLO_WEB_DIR ?? join(import.meta.dir, "../dist"));
 const json = (v: unknown, status = 200) => Response.json(v as any, { status });
@@ -26,7 +30,7 @@ async function place(film: Film, from: string, name: string, icon = false) { con
 
 /** A film begins empty. Its scenes come from a project or from what someone asks for, never from a list. */
 export async function create(path?: string, o: { wait?: boolean } = {}): Promise<Film> {
-  const film: Film = { id: uid("f"), name: "Untitled film", format: "16:9", assets: [], updatedAt: 0, rev: 1, scenes: [], theme: { accent: "#3457f0", font: "inter", backdrop: "studio", grain: true }, sound: { music: "pulse", musicVolume: 0.7, effects: true, effectsVolume: 0.8 } };
+  const film: Film = { id: uid("f"), name: "Untitled film", format: "16:9", assets: [], updatedAt: 0, rev: 1, scenes: [], theme: { accent: "#3457f0", font: "inter", backdrop: "studio", grain: true }, sound: { music: "pulse", musicVolume: 0.6, effects: true, effectsVolume: 1 } };
   mkdirSync(join(dir(film.id), "assets"), { recursive: true });
   if (!path) return save(film);
   const d = await details(path); film.name = d.name; film.project = d.path; let accent = d.accent;
@@ -70,7 +74,7 @@ async function make(film: Film, d: Awaited<ReturnType<typeof details>>) {
   if (!existsSync(join(dir(film.id), "film.json"))) return;
   const { making, maker, note: _, paused: __, ...done } = cur; await save({ ...done, ...(note ? { note } : {}), ...(paused ? { paused } : {}) });
 }
-if (!process.env.ROLLO_CLI) sweep();
+if (!process.env.ROLLO_CLI) { sweep(); tidy(); }
 // A film left half made, because Rollo was closed, is picked up again.
 if (!process.env.ROLLO_CLI) for (const { film: f } of await list()) if (f.making && !alive(f.maker)) {
   const { making, maker, ...r } = f, d = claudePath() && f.project && existsSync(f.project) ? await details(f.project).catch(() => null) : null;
@@ -88,6 +92,7 @@ watch(FILMS, { recursive: true }, (_, f) => { if (f && String(f).endsWith("film.
 async function api(req: Request, url: URL): Promise<Response> {
   const m = req.method, seg = url.pathname.split("/").slice(2), body = async () => (await req.json()) as any;
   if (seg[0] === "status") return json({ chrome: !!chromePath(), claude: !!claudePath(), model: modelName(), skill: SKILL, ffmpeg: !!Bun.which("ffmpeg"), out: OUT });
+  if (seg[0] === "music") { if (m === "POST") { if (seg[1] === "get") maker.get(); else if (seg[1] === "leave") maker.stopGetting(); else if (seg[1] === "stop") maker.stopMaking(); else if (seg[1] === "heard") maker.heard(); else if (seg[1] === "site" || seg[1] === "license") await run(["open", maker.LINKS[seg[1]]]); else return json({ error: "Not found" }, 404); } return json(maker.music()); }
   if (seg[0] === "projects") return json(projects());
   if (seg[0] === "project") return json(await details(url.searchParams.get("path") ?? ""));
   if (seg[0] === "peek") { // a small picture of a project file, for choosing
@@ -115,17 +120,20 @@ async function api(req: Request, url: URL): Promise<Response> {
       await run(["screencapture", "-i", "-W", "-o", "-x", tmp]); if (!existsSync(tmp)) return json({ error: "Nothing was captured. If no picker appeared, allow Rollo under Screen & System Audio Recording in System Settings." }, 400);
       const { color, ...a } = await addAsset(id, tmp, "Window.png"); return json(a);
     }
-    if (seg[2] === "direct" || seg[2] === "review" || seg[2] === "scene") {
-      const { ask, film, scene, after } = await body(), f = film as Film, kind = seg[2], wish = String(ask ?? "").slice(0, 4000); if (f?.id !== id) return json({ error: "Wrong film" }, 400);
+    if (seg[2] === "direct" || seg[2] === "scene") {
+      const { ask, film, scene, after, files } = await body(), f = film as Film, kind = seg[2], wish = String(ask ?? "").slice(0, 4000); if (f?.id !== id) return json({ error: "Wrong film" }, 400);
       return json(task(async (say) => {
         const d = f.project && existsSync(f.project) ? await details(f.project).catch(() => null) : null, notes = d?.readme ?? "";
         if (kind === "scene") return insert(base(), f, after ?? null, wish, d, say);
-        if (kind === "review") { const r = (await polish(base(), f, notes, { wish, say })).film, n = r.scenes.filter((x, i) => x !== f.scenes[i]).length; return { ...r, said: n ? `${n} ${n === 1 ? "scene is" : "scenes are"} better now` : "Nothing to fix. It holds up." }; }
+        const sent = (Array.isArray(files) ? files : []).slice(0, 12).map((x: any) => ({ id: f.assets.find((a) => a.id === x?.id)?.id, name: String(x?.name ?? "").slice(0, 120), text: x?.text ? String(x.text).slice(0, 40_000) : undefined }));
         say("Looking at the film"); const shots = await strips(base(), f, scene ? { only: [scene] } : { count: 3, width: 480 }); say("Working on it");
-        return direct(f, wish, notes, { scene, shots: shots.map((x) => ({ label: `Scene ${x.id} as it is now:`, jpeg: x.jpeg })) });
+        const r = await direct(f, wish, notes, { scene, sent, shots: shots.map((x) => ({ label: `Scene ${x.id} as it is now:`, jpeg: x.jpeg })) });
+        return r === "watch" ? rewatch(f, notes, wish, say) : r;
       }));
     }
     if (seg[2] === "export") { const busy = [...jobs.values()].find((j) => j.state === "working"); if (busy) return json({ error: "Another export is still running." }, 409); const { stop, ...j } = startExport(base(), await load(id), await body()) as any; return json(j); }
+    if (seg[2] === "music") { const f = (await body()) as Film; if (f?.id !== id) return json({ error: "Wrong film" }, 400); maker.make(f); return json(maker.music()); }
+    if (seg[2] === "thumbs") { const { want } = await body(); return json(await thumbs(base(), () => load(id), Array.isArray(want) ? want : [])); }
     if (seg[2] === "still") return new Response(new Uint8Array(await still(base(), await load(id), Number(url.searchParams.get("t") ?? 0), Number(url.searchParams.get("scale") ?? 1))), { headers: { "content-type": "image/jpeg" } });
   }
   return json({ error: "Not found" }, 404);
@@ -141,6 +149,7 @@ Bun.serve({
     try {
       /* Claude may think for minutes, and its answer must not be cut off. */ if (url.pathname.startsWith("/api/")) server.timeout(req, 0);
       if (url.pathname.startsWith("/api/")) return await api(req, url);
+      if (url.pathname.startsWith("/thumbs/")) { const p = thumbPath(url.pathname.slice(8)); if (!p) return json({ error: "Missing picture" }, 404); used(p); return file(req, p, "max-age=31536000, immutable"); }
       if (url.pathname.startsWith("/files/")) { const [, , id, f] = url.pathname.split("/"), p = assetPath(id, decodeURIComponent(f)); return existsSync(p) ? file(req, p, "max-age=31536000, immutable") : json({ error: "Missing file" }, 404); }
       const p = resolve(WEB, "." + (url.pathname === "/" ? "/index.html" : url.pathname)); if (p.startsWith(WEB + sep) && existsSync(p)) return file(req, p, p.includes("/assets/") ? "max-age=31536000, immutable" : "no-cache");
       return json({ error: "Not found" }, 404);

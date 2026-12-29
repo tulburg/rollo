@@ -2,18 +2,19 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 import { layout } from "../engine/timeline.ts";
-import { renderSound, SR, wav } from "../engine/sound.ts";
+import { fileOf, renderSound, SR, wav } from "../engine/sound.ts";
 import { SIZES, uid, type Film } from "../shared/types.ts";
 import { Chrome, type Page } from "./chrome.ts";
 import { assetPath, OUT, run } from "./store.ts";
+import { webp, type Pic } from "./webp.ts";
 
 export type Quality = "draft" | "standard" | "film";
-export type ExportOptions = { quality: Quality; scale: 1 | 2; kind: "mp4" | "gif"; from?: number; to?: number };
+export type ExportOptions = { quality: Quality; scale: 1 | 2; kind: "mp4" | "gif" | "webp"; /** A WebP at half the size of the film, and not two thirds of it. */ small?: boolean; from?: number; to?: number };
 export type Job = { id: string; film: string; state: "working" | "done" | "failed" | "stopped"; done: number; total: number; startedAt: number; endedAt?: number; path?: string; error?: string; note: string };
 export const jobs = new Map<string, Job & { stop?: () => void }>();
 
 /** What an export left behind when Rollo was closed in the middle of it. */
-export function sweep() { if (existsSync(OUT)) for (const f of readdirSync(OUT)) if (/^\.x[a-z0-9]{7}\.(wav|mp4|gif)$/.test(f) && Date.now() - statSync(join(OUT, f)).mtimeMs > 600_000) rmSync(join(OUT, f), { force: true }); }
+export function sweep() { if (existsSync(OUT)) for (const f of readdirSync(OUT)) if (/^\.x[a-z0-9]{7}\.(wav|mp4|gif|webp)$/.test(f) && Date.now() - statSync(join(OUT, f)).mtimeMs > 600_000) rmSync(join(OUT, f), { force: true }); }
 export async function decode(path: string) { const r = await run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", String(SR), "-"]); if (!r.ok) throw new Error("That music file could not be read."); const f = new Float32Array(r.out.buffer, 0, Math.floor(r.out.byteLength / 4)), n = f.length >> 1, L = new Float32Array(n), R = new Float32Array(n); for (let i = 0; i < n; i++) { L[i] = f[i * 2]; R[i] = f[i * 2 + 1]; } return { L, R }; }
 
 export async function openFrames(base: string, filmId: string, chrome: Chrome, W: number, H: number, scale: number): Promise<Page> {
@@ -23,7 +24,7 @@ export async function openFrames(base: string, filmId: string, chrome: Chrome, W
   await page.eval("window.rollo.ready()"); return page;
 }
 /** Writes the soundtrack of a film, or of a stretch of it, as a WAV file. */
-export async function writeSound(o: { film: Film; from: number; to: number; out: string }) { const { film, from, to } = o, file = film.sound.music === "file" && film.sound.file ? await decode(assetPath(film.id, film.sound.file)) : undefined, s = renderSound(film, file); await Bun.write(o.out, wav({ L: s.L.slice(from * SR, to * SR), R: s.R.slice(from * SR, to * SR) })); }
+export async function writeSound(o: { film: Film; from: number; to: number; out: string }) { const { film, from, to } = o, name = fileOf(film), /* A song whose file is gone is not worth failing an export for. */ file = name && (film.sound.music === "file" || existsSync(assetPath(film.id, name))) ? await decode(assetPath(film.id, name)) : undefined, s = renderSound(film, file); await Bun.write(o.out, wav({ L: s.L.slice(from * SR, to * SR), R: s.R.slice(from * SR, to * SR) })); }
 /** One still, for covers and for checking a moment. */
 export async function still(base: string, film: Film, t: number, scale = 1): Promise<Buffer> { const [W, H] = SIZES[film.format], c = await Chrome.open(); try { const p = await openFrames(base, film.id, c, W, H, scale); await p.eval(`window.rollo.seek(${t})`); return await p.shot(); } finally { await c.close(); } }
 
@@ -32,8 +33,8 @@ let chipOk: Promise<boolean> | undefined;
 export const hardware = () => (chipOk ??= (async () => { const r = await run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.1", "-f", "lavfi", "-i", "anullsrc=d=0.1", "-c:v", "h264_videotoolbox", "-q:v", "70", "-c:a", "aac_at", "-f", "null", "-"]); return r.ok; })().catch(() => false));
 
 export function startExport(base: string, film: Film, ask: Partial<ExportOptions>): Job {
-  const o: ExportOptions = { ...ask, kind: ask.kind === "gif" ? "gif" : "mp4", quality: ask.quality ?? "film", scale: ask.scale === 2 ? 2 : 1 };
-  const [W, H] = SIZES[film.format], { total } = layout(film), fps = o.kind === "gif" ? 20 : o.quality === "draft" ? 30 : 60, sub = o.quality === "film" && o.kind === "mp4" ? 4 : 1, scale = o.kind === "gif" ? 1 : o.scale;
+  const o: ExportOptions = { ...ask, kind: ask.kind === "gif" || ask.kind === "webp" ? ask.kind : "mp4", quality: ask.quality ?? "film", scale: ask.scale === 2 ? 2 : 1 };
+  const [W, H] = SIZES[film.format], { total } = layout(film), fps = o.kind === "gif" ? 20 : o.kind === "webp" ? 24 : o.quality === "draft" ? 30 : 60, sub = o.quality === "film" && o.kind === "mp4" ? 4 : 1, scale = o.kind === "gif" ? 1 : o.kind === "webp" ? (o.small ? 1 / 2 : 2 / 3) : o.scale;
   const from = o.from ?? 0, to = Math.min(o.to ?? total, total), frames = Math.max(1, Math.round((to - from) * fps)), shots = frames * sub;
   const job: Job & { stop?: () => void } = { id: uid("x"), film: film.id, state: "working", done: 0, total: frames, startedAt: Date.now(), note: "Starting" };
   jobs.set(job.id, job);
@@ -50,10 +51,11 @@ export function startExport(base: string, film: Film, ask: Partial<ExportOptions
       const code = chip ? ["-c:v", "h264_videotoolbox", "-q:v", o.quality === "draft" ? "62" : "80", "-profile:v", "high", "-allow_sw", "1"] : ["-c:v", "libx264", "-preset", o.quality === "draft" ? "veryfast" : "medium", "-crf", o.quality === "draft" ? "20" : "15", "-profile:v", "high"];
       const enc = o.kind === "gif" ? ["-c:v", "copy", "-f", "mjpeg"] : ["-vf", vf, "-r", String(fps), ...code, "-g", String(fps), "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-video_track_timescale", "60000"];
       // The film is cut into short pieces. Every renderer takes the next one, draws it and encodes it itself, so nothing waits in a single line.
-      const lanes = Math.max(2, Math.min(scale === 2 ? 5 : 8, Math.floor(cpus().length * 0.67))), size = scale === 2 ? fps / 2 : fps, pieces = Math.ceil(frames / size), file = (i: number) => join(work, `${String(i).padStart(5, "0")}.${o.kind === "gif" ? "mjpeg" : "mp4"}`);
+      const lanes = Math.max(2, Math.min(scale === 2 ? 5 : 8, Math.floor(cpus().length * 0.67))), size = o.kind === "webp" ? fps * 2 : scale === 2 ? fps / 2 : fps, pieces = Math.ceil(frames / size), file = (i: number) => join(work, `${String(i).padStart(5, "0")}.${o.kind === "gif" ? "mjpeg" : "mp4"}`);
       job.note = "Opening the film";
-      const open = async () => { const c = await Chrome.open(); chromes.add(c); const p = await openFrames(base, film.id, c, W, H, scale); /* Grain is noise a GIF cannot compress. */ if (o.kind === "gif") await p.eval("window.rollo.film.theme.grain = false"); return { c, p, quick: quick && !!(await p.eval(`window.rollo.quick(${scale}, ${fps})`).catch(() => false)) }; };
+      const open = async () => { const c = await Chrome.open(); chromes.add(c); const p = await openFrames(base, film.id, c, W, H, scale); /* Grain is noise a GIF or WebP cannot compress. */ if (o.kind !== "mp4") await p.eval("window.rollo.film.theme.grain = false"); if (o.kind === "webp") return { c, p, quick: !process.env.ROLLO_SLOW && !!(await p.eval(`window.rollo.small(${scale})`).catch(() => false)) }; return { c, p, quick: quick && !!(await p.eval(`window.rollo.quick(${scale}, ${fps})`).catch(() => false)) }; };
       let next = 0, quick = o.kind === "mp4" && !process.env.ROLLO_SLOW;
+      const packed: Pic[][] = [], Q = 0.82;
       const lane = async () => {
         if (next >= pieces) return; let at = await open(); job.note = "Rendering";
         // After a while a Chrome can stop giving pictures. The frame is tried again, then given to a fresh Chrome, and only then given up.
@@ -61,6 +63,14 @@ export function startExport(base: string, film: Film, ask: Partial<ExportOptions
         const frame = async (t: number) => { if (at.c.tired) await swap(); for (let go = 0; ; go++) try { await at.p.eval(`window.rollo.seek(${t})`); return await at.p.shot(scale === 2 ? { quality: 94 } : {}); } catch (e) { if (stopped || go >= 4) throw e; if (go === 0) { await Bun.sleep(60); continue; } console.error(`export: a renderer stopped (${(e as Error).message}), opening another`); await swap(); } };
         for (let i = next++; i < pieces && !stopped; i = next++) {
           const count = Math.min(frames - i * size, size);
+          if (o.kind === "webp") {
+            const t0 = from + (i * size) / fps, whole = i % 6 === 0; let got: Pic[] = [];
+            for (let go = 0; !stopped; go++) try { if (at.c.tired || go) await swap(); got = [];
+              if (at.quick && go < 2) got = await at.p.eval(`window.rollo.pack(${t0}, ${count}, ${fps}, ${whole}, ${Q})`, 180_000);
+              else for (let f = whole ? 0 : -1; f < count && !stopped; f++) { const shot = await frame(t0 + f / fps), r = await at.p.eval(`window.rollo.packShot("${shot.toString("base64")}", ${JSON.stringify(f < 0 ? "before" : f === 0 && whole ? "whole" : "")}, ${Q})`); if (r) got.push(r); }
+              break; } catch (e) { if (go >= 3) throw e; console.error("export: a piece is made again,", (e as Error).message); }
+            packed[i] = got; job.done += count; continue;
+          }
           if (quick) {
             for (let go = 0; quick && !stopped; go++) try { if (at.c.tired || go > 1) await swap(); if (!at.quick) throw new Error("not here"); await Bun.write(file(i) + ".h264", Buffer.from(await at.p.eval(`window.rollo.encode(${from + (i * size) / fps}, ${count}, ${fps}, ${sub}, ${scale})`, /* A crowded scene can need half a minute for one second of film. */ 180_000), "base64")); break; } catch (e) { if (go >= 2 || !at.quick) { quick = false; console.error("export: taking pictures one by one,", (e as Error).message); } }
             if (quick) { job.done += count; continue; } return;
@@ -78,7 +88,8 @@ export function startExport(base: string, film: Film, ask: Partial<ExportOptions
       if (began && !quick && !stopped) { next = 0; job.done = 0; await Promise.all([...chromes].map((c) => c.close().catch(() => {}))); chromes.clear(); await all(); }
       if (stopped) throw new Error("stopped");
       job.note = "Finishing"; await sound; let r: Awaited<ReturnType<typeof run>>;
-      if (o.kind === "gif") { const mj = join(work, "all.mjpeg"), w = Bun.file(mj).writer(); for (let i = 0; i < pieces; i++) w.write(await Bun.file(file(i)).arrayBuffer()); await w.end(); r = await run(["ffmpeg", "-v", "error", "-y", "-f", "mjpeg", "-framerate", String(fps), "-i", mj, "-filter_complex", "scale='if(gt(iw,ih),840,-2)':'if(gt(iw,ih),-2,840)':flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", part]); }
+      if (o.kind === "webp") { await Bun.write(part, new Blob(webp(Math.round(W * scale), Math.round(H * scale), fps, packed.flat()) as BlobPart[])); r = { ok: true } as any; }
+      else if (o.kind === "gif") { const mj = join(work, "all.mjpeg"), w = Bun.file(mj).writer(); for (let i = 0; i < pieces; i++) w.write(await Bun.file(file(i)).arrayBuffer()); await w.end(); r = await run(["ffmpeg", "-v", "error", "-y", "-f", "mjpeg", "-framerate", String(fps), "-i", mj, "-filter_complex", "scale='if(gt(iw,ih),840,-2)':'if(gt(iw,ih),-2,840)':flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", part]); }
       else {
         const list = join(work, "list.txt"), whole = join(work, "all.h264"); let input = ["-f", "concat", "-safe", "0", "-i", list];
         if (quick) { const w = Bun.file(whole).writer(); for (let i = 0; i < pieces; i++) w.write(await Bun.file(file(i) + ".h264").arrayBuffer()); await w.end(); input = ["-r", String(fps), "-f", "h264", "-i", whole]; } else await Bun.write(list, Array.from({ length: pieces }, (_, i) => `file '${file(i)}'`).join("\n")); r = await run(["ffmpeg", "-v", "error", "-y", ...input, "-i", wavFile, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", chip ? "aac_at" : "aac", "-b:a", "256k", "-t", String(frames / fps), "-movflags", "+faststart", part]); }

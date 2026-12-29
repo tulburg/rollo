@@ -1,6 +1,7 @@
 /** The clock. Playback follows the sound card, so picture and sound cannot drift apart. */
 import { useSyncExternalStore } from "react";
 import type { Film } from "../shared/types.ts";
+import { fileOf } from "../engine/songs.ts";
 import { layout } from "../engine/timeline.ts";
 import { get, toast } from "./store.ts";
 
@@ -55,10 +56,11 @@ for (const e of ["pointerdown", "keydown"]) addEventListener(e, wake, { once: tr
 let worker: Worker | undefined, seq = 0, timer: Timer | undefined, last = "";
 export let peaks: Float32Array | null = null; const waves = new Set<() => void>(); export const onWave = (f: () => void) => (waves.add(f), () => void waves.delete(f));
 const files = new Map<string, { L: Float32Array; R: Float32Array }>();
-async function music(film: Film) { if (film.sound.music !== "file" || !film.sound.file) return; const k = film.id + film.sound.file; if (!files.has(k)) { const c = new OfflineAudioContext(2, 1, 44100), b = await c.decodeAudioData(await (await fetch(`/files/${film.id}/${film.sound.file}`)).arrayBuffer()); files.set(k, { L: b.getChannelData(0).slice(), R: b.getChannelData(Math.min(1, b.numberOfChannels - 1)).slice() }); } return files.get(k); }
+async function music(film: Film) { const f = fileOf(film); if (!f) return; const k = film.id + f; if (!files.has(k)) { const r = await fetch(`/files/${film.id}/${f}`); if (!r.ok) return; const c = new OfflineAudioContext(2, 1, 44100), b = await c.decodeAudioData(await r.arrayBuffer()); /* A song is large. The last three are kept, one for each take. */ if (files.size > 2) files.delete(files.keys().next().value!); files.set(k, { L: b.getChannelData(0).slice(), R: b.getChannelData(Math.min(1, b.numberOfChannels - 1)).slice() }); } return files.get(k); }
 export function prepare(film: Film) {
-  const key = JSON.stringify([film.id, film.sound, film.format, film.scenes.map((s) => [s.type, s.duration, s.out, s.props])]); if (key === last) return; last = key;
+  // Writing the film out to compare it takes a few milliseconds, so it waits until the changes stop. A drag makes one every frame.
   clearTimeout(timer); timer = setTimeout(async () => {
+    const key = JSON.stringify([film.id, film.sound, film.format, film.scenes.map((s) => [s.type, s.duration, s.out, s.props])]); if (key === last) return; last = key;
     const id = ++seq, file = await music(film).catch(() => undefined);
     if (!worker) { worker = new Worker(new URL("./sound.worker.ts", import.meta.url), { type: "module" }); worker.onerror = () => { worker = undefined; last = ""; toast("The sound could not be made. Change anything in the film to try again.", { bad: true }); }; }
     worker.onmessage = (e) => { if (e.data.id !== seq) return; const { L, R, peaks: p } = e.data; const b = new AudioBuffer({ length: L.length, numberOfChannels: 2, sampleRate: 44100 }); b.copyToChannel(L, 0); b.copyToChannel(R, 1); buf = b; peaks = p; waves.forEach((f) => f()); if (playing) { anchor(); sound(); } };

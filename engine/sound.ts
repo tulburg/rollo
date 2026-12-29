@@ -3,10 +3,39 @@ import type { Film } from "../shared/types.ts";
 import { ctxFor } from "./Film.tsx";
 import { defOf } from "./registry.ts";
 import { effect, type Cue } from "./effects.ts";
-import { bus, harmony, music, MUSIC, shape, type Bus, type Desk } from "./songs.ts";
+import { moments } from "./directions.ts";
+import { bus, harmony, music, MUSIC, shape, strike, type Bus, type Desk } from "./songs.ts";
 import { dice, Filter, SR } from "./synth.ts";
 import { layout } from "./timeline.ts";
-export { bpmOf, dropScene, MUSIC, tempoOf } from "./songs.ts"; export { SR };
+export { bpmOf, dropScene, fileOf, MUSIC, tempoOf } from "./songs.ts"; export { SR };
+/** How far above the music an effect sits, in dB: just enough to tell it apart. */
+const ABOVE = 1, /** The most a quiet effect is lifted: 18 dB. */ MOST = 8, /** What the ear, and an impulse meter, take as one moment. */ MOMENT = 0.035;
+/** Loudness as the ear weighs it, summed up so that any moment can be read at once. */
+function meter(L: Float32Array, R: Float32Array, from = 0, to = L.length): (a: number, b: number) => number {
+  const n = to - from, sum = new Float64Array(n + 1), h = new Filter(60, 0.5), h2 = new Filter(60, 0.5), e = new Filter(1700, 0.7), e2 = new Filter(1700, 0.7);
+  for (let i = 0; i < n; i++) { h.run(L[from + i]); h2.run(R[from + i]); e.run(h.high); e2.run(h2.high); sum[i + 1] = sum[i] + (h.high + e.high * 0.58) ** 2 + (h2.high + e2.high * 0.58) ** 2; }
+  return (a, b) => { a = Math.max(0, Math.min(n, a - from)); b = Math.max(a, Math.min(n, b - from)); return (sum[b] - sum[a]) / Math.max(1, b - a); };
+}
+/** How loud an effect is at its loudest moment, and when that is. Asked again on every change, so it is remembered. */
+const known = new Map<string, [number, number]>();
+/** How much each effect is lifted to be heard over the music under it. One that is already clear stays as it was made. */
+function lifts(film: Film, all: Cue[], tone: (t: number) => number[], music: Bus, runs: number[]): { up: number; at: number; want: number }[] {
+  const n = music.L.length, d: Desk = { ...desk(0), fx: bus(n) }, m = meter(music.L, music.R), w = Math.round(MOMENT * SR), step = w >> 2;
+  return all.map((q, k) => {
+    const id = JSON.stringify([q.t, q.kind, q.gain, q.pan, q.len, q.step, runs[k], tone(q.t)]); let r = known.get(id);
+    if (!r) { effect(d, q, 1, tone(q.t), runs[k]); const len = Math.max(q.len ?? 0, 0.5), a = Math.max(0, Math.round((q.t - (q.kind === "swell" ? q.len ?? 1.1 : 0)) * SR)), b = Math.min(n, Math.round((q.t + len + 0.4) * SR)), end = Math.min(n, Math.round((q.t + 6.5) * SR)), e = meter(d.fx.L, d.fx.R, a, b);
+      r = [0, a]; for (let i = a; i + w <= b; i += step) { const v = e(i, i + w); if (v > r[0]) r = [v, i]; } d.fx.L.fill(0, a, end); d.fx.R.fill(0, a, end); if (known.size > 4000) known.clear(); known.set(id, r); }
+    if (r[0] < 1e-12) return { up: 1, at: r[1], want: 0 }; const want = m(r[1], r[1] + w) * 10 ** (ABOVE / 10); const x = Math.sqrt(want / (r[0] * GAIN * GAIN)); /* One far above the music comes half the way down, and keeps its place among the others. */ return { up: x > 1 ? Math.min(MOST, x) : Math.max(0.56, Math.sqrt(x)), at: r[1], want };
+  });
+}
+/** What is heard of the effects over a finished piece of music. The music is never moved: only the effects give way where both together would be too loud. */
+function over(out: Bus, fx: Bus): Bus {
+  const n = out.L.length, look = Math.round(SR * 0.002), back = Math.exp(-1 / (SR * 0.02)), need = new Float32Array(n), res = bus(n), round = (x: number) => { const a = Math.abs(x); return a < 0.22 ? x : Math.sign(x) * (0.22 + 0.3 * Math.tanh((a - 0.22) / 0.3)); };
+  for (let i = 0; i < n; i++) { const l = (res.L[i] = round(fx.L[i])), r = (res.R[i] = round(fx.R[i])); let g = 1; const a = out.L[i], b = out.R[i]; if (Math.abs(a + l) > TOP_ALL) g = Math.max(0, ((l > 0 ? TOP_ALL : -TOP_ALL) - a) / l); if (Math.abs(b + r) > TOP_ALL) g = Math.min(g, Math.max(0, ((r > 0 ? TOP_ALL : -TOP_ALL) - b) / r)); need[i] = g; }
+  const q = new Int32Array(n); let h = 0, e = 0, g = 1;
+  for (let i = 0, j = 0; i < n; i++) { for (; j < n && j <= i + look; j++) { while (e > h && need[q[e - 1]] >= need[j]) e--; q[e++] = j; } while (q[h] < i) h++; const want = need[q[h]]; g = want < g ? g + (want - g) * 0.05 : want - (want - g) * back; const s = Math.min(g, need[i]); res.L[i] *= s; res.R[i] *= s; }
+  return res;
+}
 
 /** Typing and counting sound like it by themselves, unless the scene already says what they sound like. */
 function hands(html: string, own: Cue[], k: number): Cue[] {
@@ -50,32 +79,40 @@ function echoes(send: Bus, L: Float32Array, R: Float32Array, time: number, back:
 function tone3(b: Bus, cut: number, mud: number, mudDb: number, edge: number, edgeDb: number) {
   const m = 10 ** (mudDb / 20) - 1, e = 10 ** (edgeDb / 20) - 1; for (const x of [b.L, b.R]) { const a = new Filter(cut, 0.7), f = new Filter(mud, 0.9), g = new Filter(edge, 0.55); for (let i = 0; i < x.length; i++) { a.run(x[i]); const y = a.high; f.run(y); g.run(y); x[i] = y + f.band * m / 0.9 + g.band * e / 0.55; } }
 }
-/** The last stage: rumble out, a little air in, the parts held together, and loud enough for a feed without ever clipping. The gain is fixed, so the volume sliders still mean what they say. */
-function master(b: Bus) {
+/** Rumble out, a little air in, the parts held together. The gain is fixed, so the volume sliders still mean what they say. */
+function polish(b: Bus, /** Effects and finished songs are not squeezed. */ hold: boolean) {
   const n = b.L.length, one = (x: Float32Array) => { const cut = new Filter(27, 0.75), warm = new Filter(105, 0.7), air = new Filter(8200, 0.6); for (let i = 0; i < n; i++) { cut.run(x[i]); const y = cut.high; warm.run(y); air.run(y); x[i] = y + warm.low * LOWS + air.high * AIR; } }; one(b.L); one(b.R);
   // Below 130 Hz both ears get the same, as every club, phone and laptop wants it.
-  const lo = new Filter(130, 0.6); let glue = 0; for (let i = 0; i < n; i++) { const m = (b.L[i] + b.R[i]) / 2, s = (b.L[i] - b.R[i]) / 2; lo.run(s); const w = lo.high * 1.12, e = m * m + w * w; glue += (e - glue) * (e > glue ? 0.0016 : 0.00016); const c = glue > 0.05 ? (0.05 / glue) ** 0.17 : 1; b.L[i] = (m + w) * c * GAIN; b.R[i] = (m - w) * c * GAIN; }
-  const soft = (x: number) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.62 * Math.tanh((a - 0.6) / 0.62)); }, TOP = 0.74, look = Math.round(SR * 0.004), back = Math.exp(-1 / (SR * 0.085)), need = new Float32Array(n); let g = 1;
+  const lo = new Filter(130, 0.6); let glue = 0; for (let i = 0; i < n; i++) { const m = (b.L[i] + b.R[i]) / 2, s = (b.L[i] - b.R[i]) / 2; lo.run(s); const w = lo.high * 1.12, e = m * m + w * w; glue += (e - glue) * (e > glue ? 0.0016 : 0.00016); const c = hold && glue > 0.05 ? (0.05 / glue) ** 0.17 : 1; b.L[i] = (m + w) * c * GAIN; b.R[i] = (m - w) * c * GAIN; }
+}
+/** Loud enough for a feed without ever clipping. */
+function limit(b: Bus, TOP: number) {
+  const n = b.L.length, soft = (x: number) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.62 * Math.tanh((a - 0.6) / 0.62)); }, look = Math.round(SR * 0.004), back = Math.exp(-1 / (SR * 0.085)), need = new Float32Array(n); let g = 1;
   for (let i = 0; i < n; i++) { b.L[i] = soft(b.L[i]); b.R[i] = soft(b.R[i]); const p = Math.max(Math.abs(b.L[i]), Math.abs(b.R[i])); need[i] = p > TOP ? TOP / p : 1; }
   const q = new Int32Array(n); let h = 0, e = 0;
   for (let i = 0, j = 0; i < n; i++) { for (; j < n && j <= i + look; j++) { while (e > h && need[q[e - 1]] >= need[j]) e--; q[e++] = j; } while (q[h] < i) h++; const want = need[q[h]]; g = want < g ? g + (want - g) * 0.03 : want - (want - g) * back; const s = Math.min(g, need[i]); b.L[i] *= s; b.R[i] *= s; }
 }
-const GAIN = 1.02, LOWS = 0.1, AIR = 0.4;
+const GAIN = 1.02, LOWS = 0.1, AIR = 0.4, /** The music leaves room above it, so an effect fits without pushing it down. */ TOP_MUSIC = 0.6, TOP_ALL = 0.7;
 
-export function renderSound(film: Film, file?: { L: Float32Array; R: Float32Array }, only?: (keyof Desk)[]): { L: Float32Array; R: Float32Array } {
-  const { total } = layout(film), n = Math.max(1, Math.ceil(total * SR)), d: Desk = { drums: bus(n), low: bus(n), band: bus(n), top: bus(n), fx: bus(n), room: bus(n), echo: bus(n) }, out = bus(n), s = film.sound, sh = shape(film);
-  if (s.music === "file" && file) for (let i = 0; i < n && i < file.L.length; i++) { d.band.L[i] = file.L[i] * s.musicVolume * 0.62; d.band.R[i] = file.R[i] * s.musicVolume * 0.62; }
-  else if (sh && s.musicVolume > 0) music(d, film, sh, s.musicVolume);
-  if (s.effects) {
-    const tone = harmony(film), last = new Map<string, { t: number; n: number }>(), dips: [number, number][] = [];
-    for (const q of cues(film)) { const w = last.get(q.kind), run = w && q.t - w.t < 0.34 ? w.n + 1 : 0; last.set(q.kind, { t: q.t, n: run }); effect(d, q, s.effectsVolume, tone(q.t), run); if (q.kind === "impact" || q.kind === "sub") dips.push([q.t, 0.35 * (q.gain ?? 0.7)]); }
-    // The biggest hits push the music down for a moment.
-    for (const [t, k] of dips) { const a = Math.round(t * SR), m = Math.round(0.5 * SR); for (let i = 0; i < m && a + i < n; i++) { const g = 1 - k * Math.min(1, i / 300) * (1 - i / m); for (const x of [d.band, d.low, d.top]) { x.L[a + i] *= g; x.R[a + i] *= g; } } }
+const desk = (n: number): Desk => ({ drums: bus(n), low: bus(n), band: bus(n), top: bus(n), fx: bus(n), room: bus(n), echo: bus(n) });
+/** The music and the effects each get their own desk. The music is finished first and keeps its level; the effects are then set just above it. */
+export function renderSound(film: Film, file?: { L: Float32Array; R: Float32Array }, /** For measuring: the music alone. */ mute = false): { L: Float32Array; R: Float32Array } {
+  const { total } = layout(film), n = Math.max(1, Math.ceil(total * SR)), out = bus(n), s = film.sound, sh = shape(film), size = s.music === "grand" ? 1 : 0.6, beat = sh?.beat ?? 0.48;
+  const mix = (d: Desk, to: Bus) => { for (const k of ["drums", "low", "band", "top", "fx"] as const) for (let i = 0; i < n; i++) { to.L[i] += d[k].L[i]; to.R[i] += d[k].R[i]; } echoes(d.echo, to.L, to.R, beat * 0.75, d.room); room(d.room, to.L, to.R, size); };
+  if ((file || sh) && s.musicVolume > 0) {
+    const d = desk(n); /* A song made for this film is saved as loud as a file can be and set as loud as Rollo's own band here. */ const g = s.musicVolume * (s.music !== "file" ? 1.7 : 0.62); if (file) for (let i = 0; i < n && i < file.L.length; i++) { d.band.L[i] = file.L[i] * g; d.band.R[i] = file.R[i] * g; } else music(d, film, sh!, s.musicVolume);
+    strike(d, film, moments(film), beat, s.musicVolume); if (!file) { tone3(d.band, 150, 340, -3.2, 2900, 4.2); tone3(d.top, 210, 420, -2, 3300, 3.6); tone3(d.drums, 28, 300, -2, 4200, 2); }
+    mix(d, out); polish(out, !file); limit(out, TOP_MUSIC);
   }
-  if (sh) { tone3(d.band, 150, 340, -3.2, 2900, 4.2); tone3(d.top, 210, 420, -2, 3300, 3.6); tone3(d.drums, 28, 300, -2, 4200, 2); }
-  const on = (k: keyof Desk) => !only || only.includes(k); for (const k of ["drums", "low", "band", "top", "fx"] as const) if (on(k)) for (let i = 0; i < n; i++) { out.L[i] += d[k].L[i]; out.R[i] += d[k].R[i]; }
-  if (on("echo")) echoes(d.echo, out.L, out.R, sh ? sh.beat * 0.75 : 0.36, d.room); if (on("room")) room(d.room, out.L, out.R, s.music === "grand" ? 1 : 0.6);
-  master(out); const fade = Math.min(0.7, total / 4) * SR; for (let i = 0; i < n; i++) { const g = Math.min(1, (n - i) / fade) * Math.min(1, i / 120); out.L[i] *= g; out.R[i] *= g; }
+  if (s.effects && !mute) {
+    const d = desk(n), fx = bus(n), tone = harmony(film), last = new Map<string, { t: number; n: number }>(), all = cues(film);
+    const runs = all.map((q) => { const w = last.get(q.kind), run = w && q.t - w.t < 0.34 ? w.n + 1 : 0; last.set(q.kind, { t: q.t, n: run }); return run; }), up = lifts(film, all, tone, out, runs);
+    all.forEach((q, k) => effect(d, q, up[k].up, tone(q.t), runs[k])); mix(d, fx); polish(fx, false); let res = over(out, fx);
+    // One more look: an effect that landed on a drum and still did not come through gets what it is missing.
+    const got = meter(res.L, res.R), w = Math.round(MOMENT * SR), more = bus(n); let any = false; { const e = desk(n); all.forEach((q, k) => { const g = got(up[k].at, up[k].at + w), miss = up[k].want > 0 ? Math.sqrt(up[k].want / Math.max(1e-12, g)) : 1; if (miss > 1.03) { any = true; effect(e, q, up[k].up * (Math.min(3, miss * 1.05) - 1), tone(q.t), runs[k]); } }); if (any) { mix(e, more); polish(more, false); for (let i = 0; i < n; i++) { fx.L[i] += more.L[i]; fx.R[i] += more.R[i]; } res = over(out, fx); } }
+    for (let i = 0; i < n; i++) { out.L[i] += res.L[i] * s.effectsVolume; out.R[i] += res.R[i] * s.effectsVolume; }
+  }
+  const fade = Math.min(0.7, total / 4) * SR; for (let i = 0; i < n; i++) { const g = Math.min(1, (n - i) / fade) * Math.min(1, i / 120); out.L[i] *= g; out.R[i] *= g; }
   return out;
 }
 export function wav({ L, R }: { L: Float32Array; R: Float32Array }): ArrayBuffer {

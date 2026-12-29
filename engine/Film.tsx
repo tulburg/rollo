@@ -18,7 +18,7 @@ type LayerProps = { c: Ctx; scene: Scene; style?: CSSProperties; back?: ReactNod
 /** One scene. It always has the same shape, so it lives on when a transition begins or ends around it. */
 const Layer = memo(function Layer({ c, scene, style, back, off }: LayerProps) {
   const C = defOf(scene).C;
-  return <FilmCtx.Provider value={c}><div style={{ ...fill, overflow: "hidden", ...(off ? away : style) }}>{back ?? null}<C p={scene.props} /></div></FilmCtx.Provider>;
+  return <FilmCtx.Provider value={c}><div data-scene={scene.id} style={{ ...fill, overflow: "hidden", ...(off ? away : style) }}>{back ?? null}<C p={scene.props} /></div></FilmCtx.Provider>;
 }, (a, b) => !!a.off && !!b.off && a.scene === b.scene && a.c.theme === b.c.theme && a.c.kit === b.c.kit && a.c.W === b.c.W && a.c.H === b.c.H);
 
 type Look = { a?: CSSProperties; b?: CSSProperties; /** Both scenes carry their own backdrop. */ own?: boolean; under?: ReactNode; over?: ReactNode };
