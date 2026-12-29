@@ -13,6 +13,10 @@ Fixed, because without it the film is broken:
 
 Everything else here is what has worked so far, not a mold. The idea, staging, pace, length, type, colour, camera and sound are yours. Every number below (scene lengths, sizes, zooms, curves, delays) is a good place to start. When your idea is better served by something else, do that, on purpose and all the way: a nine second unbroken shot, a film without one headline, type that fills the frame, near stillness before one enormous move. A film that breaks three of these habits and is unforgettable beats one that keeps them all and is correct.
 
+Surprise is worth more than polish. Look for what only this medium can do and only this product would do: the interface seen from inside, a row that becomes a road, a window that folds like paper, a cursor with a character, a list that turns out to be music, a cut that makes someone laugh, type that behaves like the feature it names, a hundred of something that a moment ago was one, time running backwards, the whole film so far seen from above. Borrow from cinema, stage magic, title sequences, comics, toys and dance, not from other product films. Then make it exact.
+
+Give every film at least one moment nobody has seen in a product film before, and one so simple that it feels obvious afterwards.
+
 Correct is the floor. Before you settle for the version that works, ask what the version people would talk about looks like, and make that one.
 
 ## What has worked

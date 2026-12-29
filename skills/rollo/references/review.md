@@ -14,7 +14,11 @@ Judge the film as the toughest creative director you know, against the best laun
 8. Is anything repeated from another scene?
 9. Is every claim true to the notes?
 
-Ask of the film: is there one idea, does the pace vary, is the first second a hook, does the ending pay off?
+10. Does it sound like what happens? Read the cues against the frames: is every press, landing, opening and big move there, on time, with its own sound, and is there one small sound that makes you smile?
+
+Ask of the film: is there one idea, does the pace vary, is the first second a hook, does the music's drop land on a moment that deserves it, does the ending pay off? What great thing the product does is missing?
+
+Length is not a fault. The person has an editor and decides what stays. Never lower a score, shorten or drop a scene because the film is long; say which scenes you would take out first, and leave them in.
 
 ## Score
 

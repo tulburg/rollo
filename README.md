@@ -33,18 +33,19 @@ The rules can be read by any model, and they are a floor, not a ceiling. A stron
 
 Pick a project from `~/Developer`. Claude:
 
-1. studies the interface code and plans a film around one idea, then a second pass makes that plan bolder;
+1. studies the interface code and plans a film around one idea, then a second pass makes that plan bolder. The plan is generous, usually 50 to 100 seconds, and every scene can be taken out without leaving a hole;
 2. rebuilds the real parts of the interface (fields, menus, cards, rows) as live elements, and checks them against the product;
 3. designs and animates every scene;
 4. watches the rendered film, scores each scene and redoes the weak ones, twice. A new version replaces the old one only when it is better.
 
-Each finished stage is kept. If you reach your Claude limit, the film pauses, and Continue picks it up later. Set `ROLLO_MODEL` to use another model.
+It takes about an hour. Each finished stage is kept. If you reach your Claude limit, the film pauses, and Continue picks it up later. Set `ROLLO_MODEL` to use another model.
 
 ## Perfect it
 
 - **New scene**: press + between any two scenes, or at either end, and say what should happen. Claude gets your message, the Rollo skill, and the scenes around it.
 - **Stage** plays the film with sound. Click any words in the picture to edit them.
 - **Timeline** holds the scenes. Drag to reorder, drag an edge to change the length, click the round button between two scenes to change the cut.
+- **Music drop** chooses the scene the song lands on. The song builds up to it, drops exactly on its cut, and is written again whenever you change the film.
 - **Flow** lays every cut out as a strip of frames, so you can see how the film moves.
 - **Ask Claude** at the top changes anything in words. The eye has Claude watch the film and improve it.
 
@@ -64,7 +65,9 @@ The editor plays live and may skip a frame on a busy Mac. The exported video nev
 | ⌘K | Ask Claude |
 | ⌘E | Export |
 
-Films export to `~/Movies/Rollo` as MP4 (1080p or 4K, 60 frames a second, with motion blur) or GIF. They are kept in `~/Library/Application Support/Rollo`.
+Rollo makes all of its sound itself: seven songs that follow the length and the cuts of your film, and twenty effects that play in the key of the song.
+
+Films export to `~/Movies/Rollo` as MP4 (1080p or 4K, 60 frames a second, with motion blur) or GIF. The graphics and media chips do the work, eight pieces at a time, so 35 seconds of film take about 18 seconds on an M2 Max. Your films are kept in `~/Library/Application Support/Rollo`.
 
 ## Privacy
 

@@ -12,6 +12,7 @@ rollo doctor                                  what is installed and what is miss
 check, look and export work on the film started last, or on the work folder you are in. Name another with --in <folder>.`;
 const [cmd = "help", ...rest] = process.argv.slice(2), flag = (n: string) => { const i = rest.indexOf("--" + n); if (i < 0) return undefined; const v = rest[i + 1]; return v && !v.startsWith("--") ? v : ""; }, args = rest.filter((x, i) => !x.startsWith("--") && !["--to", "--in"].includes(rest[i - 1]));
 if (cmd === "serve") await import("./index.ts");
+else if (cmd === "sound") { process.env.ROLLO_CLI = "1"; const { writeSound } = await import("./render.ts"); await writeSound(await Bun.file(rest[0]).json()); process.exit(0); }
 else { try { process.exit(await main()); } catch (e: any) { console.error(String(e?.message ?? e)); process.exit(1); } }
 
 async function main(): Promise<number> {
@@ -69,7 +70,7 @@ async function sync(at: string) {
   const own = JSON.parse(readFileSync(join(at, "rollo.json"), "utf8")), read = (p: string) => (existsSync(join(at, p)) ? readFileSync(join(at, p), "utf8") : null), faults = { plan: [] as string[], kit: [] as string[], scenes: {} as Record<number, string> };
   let film = await load(own.film), plan: any = null; const d = await details(own.project), raw = read("plan.json"), changed = (k: string, s: string) => { const h = String(Bun.hash(s)); if (own.done[k] === h) return false; own.done[k] = h; return true; };
   if (!raw) faults.plan.push("there is no plan.json yet"); else try { plan = JSON.parse(raw); } catch (e: any) { faults.plan.push(`plan.json cannot be read: ${e.message}`); }
-  if (plan) { faults.plan.push(...planFaults(plan, d, film)); if (changed("plan", raw!)) film = { ...look2(film, { ...plan, scenes: undefined }), concept: String(plan.concept ?? "").slice(0, 600) }; }
+  if (plan) { faults.plan.push(...planFaults(plan, d, film)); if (changed("plan", raw!)) film = { ...look2(film, { ...plan, scenes: undefined }), concept: String(plan.concept ?? "").slice(0, 600) }; if (plan.peak >= 2) film = { ...film, sound: { ...film.sound, drop: idOf(film.id, plan.peak) } }; }
   const kit = read("kit.txt"); if (!kit) faults.kit.push("there is no kit.txt yet"); else { if (changed("kit", kit)) film = { ...film, kit: kitFrom(sections(kit)) }; if (film.kit) faults.kit.push(...lintKit(film.kit, plan)); }
   const made: Record<number, any> = {};
   for (const [i, p] of (plan?.scenes ?? []).entries()) {

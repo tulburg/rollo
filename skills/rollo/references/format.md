@@ -37,5 +37,5 @@ A scene is these five sections, each starting on its own line with @@, in this o
 @@pics
 (JSON object: key to asset id, or {})
 @@cues
-(JSON list of sounds on the clock: {"t":1.2,"kind":"click|pop|tick|whoosh|rise|thud|chime|slide","gain":0.1 to 1}. A press is click, a thing landing is pop or thud, typing is a few soft ticks, a big move is whoosh. As many as the scene needs, often 3 to 12, exactly when the thing happens.)
+(JSON list of sounds on the clock: {"t":1.2,"kind":"click","gain":0.1 to 1,"pan":-1 to 1,"len":seconds,"step":0 to 14}. Only t and kind are needed. The kinds and how to use them are in sound.md. As many as the scene needs, often 5 to 20, exactly when the thing happens.)
 ```

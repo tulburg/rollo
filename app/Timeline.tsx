@@ -2,7 +2,7 @@ import { AlignHorizontalSpaceAround, Blinds, Circle, Clapperboard, CreditCard, G
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE, type ReactNode } from "react";
 import { FilmView } from "../engine/Film.tsx";
 import { defOf, nameOf, TRANSITIONS } from "../engine/registry.ts";
-import { bpmOf } from "../engine/sound.ts";
+import { bpmOf, dropScene, tempoOf } from "../engine/songs.ts";
 import { layout, type Slot } from "../engine/timeline.ts";
 import { SIZES, type Film, type Scene, type TransitionType } from "../shared/types.ts";
 import { urlOf } from "./Home.tsx";
@@ -56,7 +56,7 @@ export function Timeline() {
     set({ sel: { kind: "scene", id: s.scene.id } }); el.addEventListener("pointermove", mv); el.addEventListener("pointerup", done, { once: true }); el.addEventListener("pointercancel", done, { once: true });
   };
   const size = (e: PE<HTMLElement>, s: Slot) => {
-    e.stopPropagation(); held.current = fitted; setSizing(s.scene.id); set({ sel: { kind: "scene", id: s.scene.id } }); const el = e.currentTarget, x0 = e.clientX, d0 = s.scene.duration, k = pps, bpm = bpmOf(film.sound.music), min = defOf(s.scene).min; el.setPointerCapture(e.pointerId); P.pause();
+    e.stopPropagation(); held.current = fitted; setSizing(s.scene.id); set({ sel: { kind: "scene", id: s.scene.id } }); const el = e.currentTarget, x0 = e.clientX, d0 = s.scene.duration, k = pps, bpm = tempoOf(film), min = defOf(s.scene).min; el.setPointerCapture(e.pointerId); P.pause();
     const mv = (x: PointerEvent) => { let d = d0 + (x.clientX - x0) / k; const cut = s.start + d - s.overlap / 2; if (bpm && !x.altKey) { const b = 60 / bpm, near = Math.round(cut / b) * b; if (Math.abs(near - cut) * k < 5) d += near - cut; } d = Math.max(min, Math.min(defOf(s.scene).max, Math.round(d * 60) / 60)); patchScene(s.scene.id, { duration: +d.toFixed(3) }, "size" + s.scene.id); P.seek(s.start + d - 0.02 - (s.overlap || 0)); };
     const up = () => { el.removeEventListener("pointermove", mv); setSizing(""); }; el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up, { once: true }); el.addEventListener("pointercancel", up, { once: true });
   };
@@ -80,6 +80,7 @@ export function Timeline() {
         {[null, ...slots.slice(0, -1)].map((s) => { const x = s ? (s.end - s.overlap / 2) * pps : 0, busy = asking?.scene && (asking.after ?? null) === (s?.scene.id ?? null); if (!s && !slots.length) return null; return busy ? <span key={s?.scene.id ?? "first"} className="add on" style={{ left: x }} role="status" aria-label="Claude is designing a scene here"><Loader2 size={12} className="spin" /></span> : <button type="button" key={s?.scene.id ?? "first"} className="add" style={{ left: x }} data-tip={s ? "Add a scene here" : "Add a scene first"} aria-label={s ? `Add a scene after ${nameOf(s.scene)}` : "Add a scene at the start"} onClick={() => set({ sheet: { kind: "scene", at: s ? s.i + 1 : 0 } })}><Plus size={12} /></button>; })}
         {drag && <div className="ins" style={{ left: drag.to >= slots.length ? end : slots[drag.to].start * pps }} />}
         <button type="button" className="plus" style={{ left: end + 8 }} aria-label="Add a scene" data-tip="Add a scene" data-key="A" onClick={() => set({ sheet: { kind: "scene", at: film.scenes.length } })}>{asking?.scene && slots.length > 0 && asking.after === slots[slots.length - 1].scene.id ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}</button>
+        {(() => { const id = bpm > 0 && dropScene(film), d = id && slots.find((s) => s.scene.id === id); return d ? <span className="dropped" style={{ left: d.start * pps }} data-tip={`The music drops on ${nameOf(d.scene)}`}>Drop</span> : null; })()}
         <Wave width={Math.max(10, Math.round(end))} />
         <div className="head" ref={head} />
       </div>

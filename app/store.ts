@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { uid, type Asset, type Film, type Scene } from "../shared/types.ts";
 import { defOf, TRANSITIONS } from "../engine/registry.ts";
+import { dropScene } from "../engine/songs.ts";
 import { layout } from "../engine/timeline.ts";
 import * as P from "./player.ts";
 
@@ -89,13 +90,13 @@ export async function showExact() {
 /* Edits */
 export const patchScene = (id: string, p: Partial<Scene>, key?: string) => edit((f) => ({ ...f, scenes: f.scenes.map((x) => (x.id === id ? { ...x, ...p } : x)) }), key);
 export const patchProps = (id: string, p: Record<string, any>, key?: string) => edit((f) => ({ ...f, scenes: f.scenes.map((x) => (x.id === id ? { ...x, props: { ...x.props, ...p } } : x)) }), key);
-export function removeScene(id: string) { const i = s.film!.scenes.findIndex((x) => x.id === id), n = s.film!.scenes[i + 1] ?? s.film!.scenes[i - 1]; edit((f) => ({ ...f, scenes: f.scenes.filter((x) => x.id !== id) })); set({ sel: n ? { kind: "scene", id: n.id } : null }); toast("Scene deleted", { undo: true }); }
+export function removeScene(id: string) { const i = s.film!.scenes.findIndex((x) => x.id === id), n = s.film!.scenes[i + 1] ?? s.film!.scenes[i - 1]; /* Two scenes that never met have no match cut between them. */ const p = s.film!.scenes[i - 1], heal = p && n && i < s.film!.scenes.length - 1 && p.out.type === "cut" && s.film!.scenes[i].out.type === "cut"; edit((f) => ({ ...f, scenes: f.scenes.filter((x) => x.id !== id).map((x) => (heal && x.id === p.id ? { ...x, out: { type: "flow", duration: 0.5 } } : x)) })); set({ sel: n ? { kind: "scene", id: n.id } : null }); toast("Scene deleted", { undo: true }); }
 export function copyScene(id: string) { const n = uid("s"); edit((f) => ({ ...f, scenes: f.scenes.flatMap((x) => (x.id === id ? [x, { ...structuredClone(x), id: n }] : [x])) })); set({ sel: { kind: "scene", id: n } }); }
 export function moveScene(id: string, to: number) { edit((f) => { const i = f.scenes.findIndex((x) => x.id === id), l = [...f.scenes], [x] = l.splice(i, 1); l.splice(to > i ? to - 1 : to, 0, x); return { ...f, scenes: l }; }); }
 export function setCut(id: string, type: string) { const t = TRANSITIONS.find((x) => x.type === type)!, old = s.film!.scenes.find((x) => x.id === id)!.out; patchScene(id, { out: { type: t.type, duration: t.duration, ...(t.dir ? { dir: old.dir ?? "left" } : {}) } }); }
 /** Moves every cut to the nearest beat by nudging scene lengths. */
 export function toBeat(bpm: number) {
-  const step = 60 / bpm / 1; edit((f) => { const scenes = f.scenes.map((x) => ({ ...x })); for (let i = 0; i < scenes.length; i++) { const { slots } = layout({ scenes }), mid = i < scenes.length - 1 ? slots[i].end - slots[i].overlap / 2 : slots[i].end; let want = Math.round(mid / step) * step; const min = defOf(scenes[i]).min; while (scenes[i].duration + want - mid < min) want += step; scenes[i].duration = +(scenes[i].duration + want - mid).toFixed(3); } return { ...f, scenes }; }); toast("Every cut now lands on the beat", { undo: true });
+  const beat = 60 / bpm; edit((f) => { const top = dropScene(f), scenes = f.scenes.map((x) => ({ ...x })); for (let i = 0; i < scenes.length; i++) { const { slots } = layout({ scenes }), mid = i < scenes.length - 1 ? slots[i].end - slots[i].overlap / 2 : slots[i].end; let /* The drop needs a whole bar, the others a beat. */ step = scenes[i + 1]?.id === top ? beat * 4 : beat, want = Math.round(mid / step) * step; const min = defOf(scenes[i]).min; while (scenes[i].duration + want - mid < min) want += step; scenes[i].duration = +(scenes[i].duration + want - mid).toFixed(3); } return { ...f, scenes }; }); toast("Every cut now lands on the beat", { undo: true });
 }
 export async function upload(files: Iterable<File>, icon = false): Promise<Asset[]> {
   const film = s.film!, res: Asset[] = [];

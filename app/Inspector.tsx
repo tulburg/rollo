@@ -2,7 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, ImagePlus, Music, Plus
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FilmView } from "../engine/Film.tsx";
 import { defOf, fieldsOf, isOwn, nameOf, TRANSITIONS, type Field } from "../engine/registry.ts";
-import { MUSIC } from "../engine/sound.ts";
+import { bpmOf, dropScene, MUSIC } from "../engine/songs.ts";
 import { FONTS } from "../engine/theme.ts";
 import { layout } from "../engine/timeline.ts";
 import type { Asset, Backdrop, Film, FontId, Format, MusicId, Scene, Tone } from "../shared/types.ts";
@@ -32,7 +32,7 @@ function ScenePanel({ film, scene }: { film: Film; scene: Scene }) {
   return <><header><div><h2>{nameOf(scene)}</h2><p>{(isOwn(scene) && scene.props.idea) || def.about}</p></div><div style={{ display: "flex" }}><Button icon={<Copy size={16} />} aria-label="Duplicate scene" data-tip="Duplicate" data-key="⌘D" onClick={() => copyScene(scene.id)} /><Button className="bad" icon={<Trash2 size={16} />} aria-label="Delete scene" data-tip="Delete" data-key="⌫" onClick={() => removeScene(scene.id)} /></div></header>
     <Remake scene={scene} busy={asking} />
     {fields.length > 0 && <section>{fields.map((f) => <FieldRow key={scene.id + f.k} film={film} scene={scene} f={f} />)}</section>}
-    <section><Row label="Length"><Num label="Length" min={def.min} max={def.max} value={scene.duration} onChange={(d) => patchScene(scene.id, { duration: d }, "len" + scene.id)} /></Row><Row label="Background"><Tabs label="Background" value={scene.tone} options={TONES} onChange={(tone) => patchScene(scene.id, { tone })} /></Row></section></>;
+    <section><Row label="Length"><Num label="Length" min={def.min} max={def.max} value={scene.duration} onChange={(d) => patchScene(scene.id, { duration: d }, "len" + scene.id)} /></Row><Row label="Background"><Tabs label="Background" value={scene.tone} options={TONES} onChange={(tone) => patchScene(scene.id, { tone })} /></Row>{bpmOf(film.sound.music) > 0 && film.scenes[0]?.id !== scene.id && <Row label="Music drop"><Switch label="The music drops on this scene" on={dropScene(film) === scene.id} onChange={(on) => edit((f) => ({ ...f, sound: { ...f.sound, drop: on ? scene.id : "none" } }))} /></Row>}</section></>;
 }
 /** The cut itself, drawn with the two real scenes. Pointing at it plays it. */
 function CutPic({ film, i, type }: { film: Film; i: number; type: string }) {

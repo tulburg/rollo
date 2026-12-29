@@ -1,4 +1,5 @@
 /** "Make the opening calmer": sends the film's script to the Claude Code on this Mac and checks what comes back. */
+import { SONGS } from "../engine/songs.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,7 +65,7 @@ export async function ask(prompt: string, images: Img[] = [], o: { system?: stri
 export function look2(film: Film, raw: any): Film {
   const t = raw.theme ?? {}, theme = { ...film.theme };
   if (/^#[0-9a-f]{6}$/i.test(t.accent)) theme.accent = t.accent; if (["inter", "geist", "bricolage", "space", "serif"].includes(t.font)) theme.font = t.font; if (["studio", "plain", "dots", "grid", "aura"].includes(t.backdrop)) theme.backdrop = t.backdrop;
-  return { ...film, theme, sound: ["pulse", "bright", "drift", "night"].includes(raw.music) && film.sound.music !== "file" ? { ...film.sound, music: raw.music } : film.sound, ...(raw.scenes ? { scenes: accept(film, raw) } : {}) };
+  return { ...film, theme, sound: SONGS.includes(raw.music) && film.sound.music !== "file" ? { ...film.sound, music: raw.music } : film.sound, ...(raw.scenes ? { scenes: accept(film, raw) } : {}) };
 }
 export const pics = (film: Film, w?: number) => Promise.all(film.assets.map(async (a): Promise<Img> => ({ label: `Picture ${a.id} ("${a.name}", ${a.icon ? "the app icon" : `${a.w}×${a.h}${a.kind === "video" ? ", a video, first frame" : ""}`}):`, jpeg: await small(assetPath(film.id, a.file), a.icon ? 256 : w) })));
 

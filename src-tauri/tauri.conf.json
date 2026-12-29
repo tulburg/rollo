@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Rollo",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "identifier": "studio.rollo.desktop",
   "build": { "frontendDist": "../dist", "devUrl": "http://localhost:5420", "beforeDevCommand": "~/.bun/bin/bun run dev", "beforeBuildCommand": "~/.bun/bin/bun run build" },
   "app": { "windows": [], "security": { "csp": null } },

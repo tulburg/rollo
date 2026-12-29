@@ -13,6 +13,8 @@ This skill gives you two things. The references hold what is known about making 
 
 Only four things are fixed: what matters can be read, the pointer lands on what it presses, joints meant to match do match, and everything is true to the product. The rest is craft to use, bend or leave. When you know why, break it.
 
+Be generous and be bold. The film lands in an editor where any scene can be taken out with one key, so show every feature worth showing and let the person decide what stays. A scene you left out to be safe is lost; a scene they do not need costs them a second.
+
 Give the work the strongest model and the most thought you have where it counts: the idea, the plan and the watching. If you can hand those to a stronger model than yourself, do. If you cannot, spend longer on them. Quality here comes from looking at what you made and making it again, and any model can do that.
 
 ## Set up
@@ -39,7 +41,7 @@ It makes a work folder and prints the project's name, link, pictures and the fil
 
 ### 2. Study and plan
 
-Read [references/craft.md](references/craft.md) and [references/plan.md](references/plan.md). Read the project's interface code until you could draw its screens from memory. Then write `plan.json`.
+Read [references/craft.md](references/craft.md), [references/plan.md](references/plan.md) and [references/sound.md](references/sound.md). Read the project's interface code until you could draw its screens from memory. Then write `plan.json`.
 
 Before it counts as done, read it as the director of a rival studio. Where is it safe? Which moment will people talk about, and does it get the room it needs? What could this interface do on screen that nobody has thought of? Write the plan again, bolder, and keep what was already special.
 
@@ -90,7 +92,7 @@ Then fix every scene under 9, look again, and add the next round. When you repla
 scripts/rollo export
 ```
 
-It renders 1080p at 60 frames a second with sound, and prints the path. The film is also in the Rollo app, where every word, length, joint and sound can be edited and new scenes can be asked for. Say where the video is, what the film's idea is, and anything you could not check, such as how it sounds.
+It renders 1080p at 60 frames a second with sound, and prints the path. The film is also in the Rollo app, where every word, length, joint and sound can be edited and new scenes can be asked for. Say where the video is, what the film's idea is, which scenes you would take out first for a shorter cut, and anything you could not check, such as how it sounds.
 
 ## Changing a film that exists
 

@@ -3,7 +3,7 @@ export type Format = "16:9" | "1:1" | "4:5" | "9:16";
 export type Tone = "light" | "dark" | "accent";
 export type Backdrop = "studio" | "plain" | "dots" | "grid" | "aura";
 export type FontId = "inter" | "geist" | "bricolage" | "space" | "serif";
-export type MusicId = "none" | "drift" | "pulse" | "bright" | "night" | "file";
+export type MusicId = "none" | "drift" | "pulse" | "bright" | "night" | "bounce" | "rush" | "grand" | "file";
 
 export type Point = { x: number; y: number };
 export type Asset = {
@@ -24,7 +24,7 @@ export type Scene = {
   out: Transition;
 };
 export type Theme = { accent: string; font: FontId; backdrop: Backdrop; grain: boolean };
-export type Sound = { music: MusicId; file?: string; musicVolume: number; effects: boolean; effectsVolume: number };
+export type Sound = { music: MusicId; file?: string; musicVolume: number; effects: boolean; effectsVolume: number; /** The scene the music drops on, or "none". Without it, a scene a little past the middle. */ drop?: string };
 /** Parts of the product rebuilt from its own code, shared by every scene of one film. */
 export type Kit = { css: string; parts: Record<string, string>; words?: Record<string, string>; pics?: Record<string, string> };
 export type Film = {
