@@ -2,6 +2,10 @@
 
 Launch films for your projects. Name a project, and Claude designs, animates and checks the whole film from the project's real interface. Then perfect every second of it in the editor.
 
+<a href="docs/rollo.mp4"><img src="docs/rollo.webp" width="100%" alt="Moments from the Rollo launch film: code turns into a live interface, and scenes are stretched, reordered and cut together"></a>
+
+**[Watch the whole film with sound](docs/rollo.mp4)** (87 seconds). It was made with Rollo, and the app in it, Dusk, is invented.
+
 Rollo is two things that share the same rules:
 
 - **The Rollo skill** ([skills/rollo](skills/rollo/SKILL.md)) teaches an agent how to make a film: find the one idea only this product could have, rebuild its interface as live parts, animate them, watch the result and improve it. It has no templates.
